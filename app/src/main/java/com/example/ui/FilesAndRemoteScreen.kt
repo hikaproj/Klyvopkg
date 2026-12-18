@@ -38,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -89,7 +90,7 @@ fun FilesAndRemoteScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        PixelPillTabs(
+        EditorialRuleTabs(
             tabs = availableTabs,
             selectedIndex = subTab.coerceIn(0, (availableTabs.size - 1).coerceAtLeast(0)),
             onSelect = { subTab = it }
@@ -136,24 +137,24 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PixelSectionCard {
+        EditorialBand {
             val usedFrac = if (storage.totalBytes > 0) (storage.usedBytes.toFloat() / storage.totalBytes).coerceIn(0f, 1f) else 0f
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${formatBytes(storage.freeBytes)} free / ${formatBytes(storage.totalBytes)}", style = MaterialTheme.typography.labelMedium)
+                Text("${formatBytes(storage.freeBytes)} ${vm.t("files_free_of")} / ${formatBytes(storage.totalBytes)}", style = MaterialTheme.typography.labelMedium)
                 Text("${(usedFrac * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
             }
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(progress = { usedFrac }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = activePaneIsLeft, onClick = { activePaneIsLeft = true }, label = { Text("Pane A") })
-                FilterChip(selected = !activePaneIsLeft, onClick = { activePaneIsLeft = false }, label = { Text("Pane B") })
-                FilterChip(selected = dualPaneMode, onClick = { dualPaneMode = !dualPaneMode }, label = { Text("Split View") })
-                FilterChip(selected = useRoot, onClick = { vm.toggleFileRoot(!useRoot) }, label = { Text("Root su") })
-                FilterChip(selected = showHidden, onClick = { vm.toggleFileHidden(!showHidden) }, label = { Text("Hidden") })
-                AssistChip(onClick = { safTreeLauncher.launch(null) }, label = { Text("Mount SAF") })
-                AssistChip(onClick = { showMkdirDialog = true }, label = { Text("+ Folder") })
-                AssistChip(onClick = { vm.addFileBookmark(File(currentPath).name.ifBlank { "/" }, currentPath) }, label = { Text("Bookmark") })
+                FilterChip(selected = activePaneIsLeft, onClick = { activePaneIsLeft = true }, label = { Text(vm.t("files_pane_a")) })
+                FilterChip(selected = !activePaneIsLeft, onClick = { activePaneIsLeft = false }, label = { Text(vm.t("files_pane_b")) })
+                FilterChip(selected = dualPaneMode, onClick = { dualPaneMode = !dualPaneMode }, label = { Text(vm.t("files_split")) })
+                FilterChip(selected = useRoot, onClick = { vm.toggleFileRoot(!useRoot) }, label = { Text(vm.t("files_root_su")) })
+                FilterChip(selected = showHidden, onClick = { vm.toggleFileHidden(!showHidden) }, label = { Text(vm.t("files_hidden")) })
+                AssistChip(onClick = { safTreeLauncher.launch(null) }, label = { Text(vm.t("files_mount_saf")) })
+                AssistChip(onClick = { showMkdirDialog = true }, label = { Text(vm.t("files_new_folder")) })
+                AssistChip(onClick = { vm.addFileBookmark(File(currentPath).name.ifBlank { "/" }, currentPath) }, label = { Text(vm.t("files_bookmark")) })
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -195,33 +196,36 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
         Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LazyColumn(modifier = Modifier.weight(1f)) {
                 items(currentList, key = { it.path }) { node ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (node.isDirectory) vm.refreshFiles(activePaneIsLeft, node.path)
-                                else selectedNode = node
-                            }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (node.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
-                            contentDescription = null,
-                            tint = if (node.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(node.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(
-                                "${node.permissions} • ${if (node.isDirectory) "DIR" else formatBytes(node.sizeBytes)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (node.isDirectory) vm.refreshFiles(activePaneIsLeft, node.path)
+                                    else selectedNode = node
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (node.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+                                contentDescription = null,
+                                tint = if (node.isDirectory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(node.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${node.permissions} • ${if (node.isDirectory) "DIR" else formatBytes(node.sizeBytes)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { selectedNode = node }) {
+                                Icon(Icons.Filled.Add, contentDescription = vm.t("files_actions"))
+                            }
                         }
-                        IconButton(onClick = { selectedNode = node }) {
-                            Icon(Icons.Filled.Add, contentDescription = "Actions")
-                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
@@ -263,7 +267,7 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                         }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Filled.FolderZip, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Inspect / Edit in Klyvopkg")
+                            Text(vm.t("files_inspect_pkg"))
                         }
                     }
                     if (!node.isDirectory) {
@@ -273,44 +277,44 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                                     .onSuccess { previewText = it }
                                     .onFailure { vm.showMessage(it.message ?: "Read failed") }
                             }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("View Text") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_view_text")) }
                         OutlinedButton(onClick = {
                             scope.launch {
                                 vm.readFileContent(node.path, hexMode = true)
                                     .onSuccess { previewText = it }
                                     .onFailure { vm.showMessage(it.message ?: "Read failed") }
                             }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Hex Dump") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_hex_dump")) }
                         OutlinedButton(onClick = {
                             scope.launch {
                                 vm.computeFileChecksums(node.path)
                                     .onSuccess { checksumResult = it }
                                     .onFailure { vm.showMessage(it.message ?: "Hash failed") }
                             }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Checksums (MD5/SHA256/CRC32)") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_checksums")) }
                     }
                     OutlinedButton(onClick = {
                         vm.copyOrMoveAcrossPanes(node.path, otherPath, move = false)
                         selectedNode = null
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Copy to Other Pane") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_copy_other")) }
                     OutlinedButton(onClick = {
                         vm.copyOrMoveAcrossPanes(node.path, otherPath, move = true)
                         selectedNode = null
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Move to Other Pane") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_move_other")) }
                     OutlinedButton(onClick = {
                         vm.compressFiles(listOf(node.path), "${node.path}.zip", activePaneIsLeft)
                         selectedNode = null
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Compress to ZIP") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_compress_zip")) }
                     if (node.name.endsWith(".zip", true) || node.name.endsWith(".apks", true) || node.name.endsWith(".xapk", true)) {
                         OutlinedButton(onClick = {
                             vm.extractArchive(node.path, "$currentPath/${File(node.name).nameWithoutExtension}_extracted", activePaneIsLeft)
                             selectedNode = null
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Extract Here") }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_extract_here")) }
                     }
                     OutlinedButton(onClick = {
                         showRenameDialog = node
                         selectedNode = null
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Rename") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(vm.t("files_rename")) }
                     TextButton(onClick = {
                         vm.deleteFileNode(node.path, activePaneIsLeft)
                         selectedNode = null
@@ -326,7 +330,7 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
     if (previewText != null) {
         AlertDialog(
             onDismissRequest = { previewText = null },
-            title = { Text("File Viewer") },
+            title = { Text(vm.t("files_viewer_title")) },
             text = {
                 Text(
                     previewText!!.take(8000),
@@ -342,16 +346,16 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
         val c = checksumResult!!
         AlertDialog(
             onDismissRequest = { checksumResult = null },
-            title = { Text("File Checksums") },
+            title = { Text(vm.t("files_checksums_title")) },
             text = {
                 Column {
-                    PixelKeyValueRow("MD5", c.md5)
-                    PixelKeyValueRow("SHA-1", c.sha1)
-                    PixelKeyValueRow("SHA-256", c.sha256)
-                    PixelKeyValueRow("CRC32", c.crc32)
+                    EditorialSpecRow("MD5", c.md5)
+                    EditorialSpecRow("SHA-1", c.sha1)
+                    EditorialSpecRow("SHA-256", c.sha256)
+                    EditorialSpecRow("CRC32", c.crc32, showDivider = false)
                 }
             },
-            confirmButton = { TextButton(onClick = { checksumResult = null }) { Text("OK") } }
+            confirmButton = { TextButton(onClick = { checksumResult = null }) { Text(vm.t("common_close")) } }
         )
     }
 
@@ -359,8 +363,8 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showMkdirDialog = false },
-            title = { Text("New Folder") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Folder name") }) },
+            title = { Text(vm.t("files_new_folder")) },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(vm.t("files_folder_name")) }) },
             confirmButton = {
                 Button(onClick = {
                     if (name.isNotBlank()) vm.createFolder(currentPath, name, activePaneIsLeft)
@@ -376,8 +380,8 @@ private fun FileExplorerTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
         var newName by remember { mutableStateOf(node.name) }
         AlertDialog(
             onDismissRequest = { showRenameDialog = null },
-            title = { Text("Rename") },
-            text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("New name") }) },
+            title = { Text(vm.t("files_rename")) },
+            text = { OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text(vm.t("files_new_name")) }) },
             confirmButton = {
                 Button(onClick = {
                     if (newName.isNotBlank()) vm.renameFileNode(node.path, newName, activePaneIsLeft)
@@ -407,15 +411,15 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PixelSectionCard(title = "SFTP / FTP / FTPS Presets") {
+        EditorialPanel(title = vm.t("files_sftp_presets"), indexLabel = "SSH/FTP") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Button(onClick = { showPresetDialog = true }) {
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("New Server Preset")
+                    Text(vm.t("files_new_preset"))
                 }
                 if (activePreset != null) {
-                    OutlinedButton(onClick = { vm.disconnectRemote() }) { Text("Disconnect") }
+                    OutlinedButton(onClick = { vm.disconnectRemote() }) { Text(vm.t("files_disconnect")) }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -428,24 +432,24 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                         Text("${p.name} (${p.protocol.name})", style = MaterialTheme.typography.titleSmall)
                         Text("${p.username}@${p.host}:${p.port} • ${if (p.isWindowsHost) "Windows SFTP" else "POSIX"}", style = MaterialTheme.typography.labelSmall)
                     }
-                    Button(onClick = { vm.connectRemote(p) }) { Text("Connect") }
+                    Button(onClick = { vm.connectRemote(p) }) { Text(vm.t("files_connect")) }
                     IconButton(onClick = { vm.deleteRemotePreset(p.id) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete preset")
+                        Icon(Icons.Filled.Delete, contentDescription = vm.t("common_delete"))
                     }
                 }
             }
         }
 
         if (activePreset != null) {
-            PixelSectionCard(title = "Connected: ${activePreset!!.host} ($remotePath)") {
+            EditorialPanel(title = "${activePreset!!.host} ($remotePath)", indexLabel = activePreset!!.protocol.name) {
                 if (activePreset!!.protocol == RemoteProtocol.SFTP) {
-                    Text("Windows SFTP Drive Switcher:", style = MaterialTheme.typography.labelMedium)
+                    Text(vm.t("files_win_drives"), style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         AssistChip(
                             onClick = { vm.probeWindowsDrives() },
                             leadingIcon = { Icon(Icons.Filled.Storage, contentDescription = null) },
-                            label = { Text("Probe Drives") }
+                            label = { Text(vm.t("files_probe_drives")) }
                         )
                         val drivesToShow = winDrives.ifEmpty { listOf("/C:/", "/D:/", "/E:/") }
                         drivesToShow.forEach { drv ->
@@ -463,7 +467,7 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                     AssistChip(
                         onClick = { showFavDialog = true },
                         leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
-                        label = { Text("+ Favorite") }
+                        label = { Text(vm.t("files_fav_add")) }
                     )
                     favorites.filter { it.presetId == activePreset!!.id }.forEach { fav ->
                         AssistChip(onClick = { vm.listRemoteDir(fav.remotePath) }, label = { Text(fav.label) })
@@ -475,13 +479,13 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                     OutlinedButton(onClick = {
                         val parent = remotePath.trimEnd('/').substringBeforeLast('/', "").ifBlank { "/" }
                         vm.listRemoteDir(parent)
-                    }) { Text("Up") }
+                    }) { Text(vm.t("files_up")) }
                     OutlinedButton(onClick = { vm.listRemoteDir(remotePath) }) { Text(vm.t("common_refresh")) }
                     localOutputs.firstOrNull { !it.isDirectory }?.let { sample ->
                         OutlinedButton(onClick = { vm.uploadLocalToRemote(File(sample.path)) }) {
                             Icon(Icons.Filled.Upload, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Upload ${sample.name.take(12)}")
+                            Text("${vm.t("files_upload_short")} ${sample.name.take(12)}")
                         }
                     }
                 }
@@ -508,7 +512,7 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                             if (entry.name.substringAfterLast('.').lowercase() in listOf("apk", "apks", "xapk", "apkm", "aab")) {
                                 AssistChip(
                                     onClick = { vm.downloadRemoteFile(entry, inspectAfter = true, onJumpToPackages) },
-                                    label = { Text("Inspect") }
+                                    label = { Text(vm.t("files_inspect_short")) }
                                 )
                             }
                         }
@@ -531,7 +535,7 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
 
         AlertDialog(
             onDismissRequest = { showPresetDialog = false },
-            title = { Text("Add SFTP / FTP Preset") },
+            title = { Text(vm.t("files_preset_dialog")) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -546,14 +550,14 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
                             )
                         }
                     }
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Preset Name") })
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("Host / IP") })
-                    OutlinedTextField(value = portStr, onValueChange = { portStr = it.filter { c -> c.isDigit() } }, label = { Text("Port") })
-                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username") })
-                    OutlinedTextField(value = pass, onValueChange = { pass = it }, label = { Text("Password") })
-                    OutlinedTextField(value = initPath, onValueChange = { initPath = it }, label = { Text("Initial Path (e.g. /C:/ or /)") })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(vm.t("files_preset_name")) })
+                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text(vm.t("files_host_ip")) })
+                    OutlinedTextField(value = portStr, onValueChange = { portStr = it.filter { c -> c.isDigit() } }, label = { Text(vm.t("webui_port")) })
+                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text(vm.t("files_username")) })
+                    OutlinedTextField(value = pass, onValueChange = { pass = it }, label = { Text(vm.t("files_password")) })
+                    OutlinedTextField(value = initPath, onValueChange = { initPath = it }, label = { Text(vm.t("files_init_path")) })
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Windows SFTP Host", style = MaterialTheme.typography.bodySmall)
+                        Text(vm.t("files_win_host"), style = MaterialTheme.typography.bodySmall)
                         Switch(checked = isWin, onCheckedChange = { isWin = it })
                     }
                 }
@@ -584,8 +588,8 @@ private fun SftpFtpTab(vm: KlyvoViewModel, onJumpToPackages: () -> Unit) {
         var label by remember { mutableStateOf(remotePath) }
         AlertDialog(
             onDismissRequest = { showFavDialog = false },
-            title = { Text("Save Remote Favorite") },
-            text = { OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Label") }) },
+            title = { Text(vm.t("files_save_fav")) },
+            text = { OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text(vm.t("files_label")) }) },
             confirmButton = {
                 Button(onClick = {
                     vm.addRemoteFavorite(activePreset!!.id, label, remotePath)

@@ -39,8 +39,8 @@ on:
         description: 'Include SFTP / FTP Client & Windows Drive Switcher'
         type: boolean
         default: true
-      feature_cpuz:
-        description: 'Include CPU-Z Hardware Analyzer'
+      feature_hardware:
+        description: 'Include Hardware, SoC & Sensor Telemetry Analyzer'
         type: boolean
         default: true
       feature_benchmark:
@@ -146,7 +146,7 @@ jobs:
             -PfeatureRootTools="${{ inputs.feature_root_tools }}" \
             -PfeatureFileManager="${{ inputs.feature_file_manager }}" \
             -PfeatureSftpFtp="${{ inputs.feature_sftp_ftp }}" \
-            -PfeatureCpuz="${{ inputs.feature_cpuz }}" \
+            -PfeatureHardware="${{ inputs.feature_hardware }}" \
             -PfeatureBenchmark="${{ inputs.feature_benchmark }}" \
             -PfeatureBrowser="${{ inputs.feature_browser }}" \
             -PfeatureBrowserPlugins="${{ inputs.feature_browser_plugins }}" \

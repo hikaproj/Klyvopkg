@@ -2,33 +2,42 @@ package com.example.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Http
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,16 +64,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.server.WebServerConfig
+import com.example.ui.theme.EditorialSuccessGreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.io.File
 
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WebUiScreen(
     vm: KlyvoViewModel,
@@ -72,6 +84,7 @@ fun WebUiScreen(
     val context = LocalContext.current
     val state by vm.webServer.state.collectAsStateWithLifecycle()
     val langCode by vm.i18n.currentLanguageCode.collectAsStateWithLifecycle()
+    val containers by vm.containers.collectAsStateWithLifecycle()
     val hosts = remember(state.isRunning) { vm.webServer.getAvailableBindHosts() }
 
     var bindHost by remember { mutableStateOf(state.config.bindHost) }
@@ -86,6 +99,8 @@ fun WebUiScreen(
     var hostExpanded by remember { mutableStateOf(false) }
     var sendTextInput by remember { mutableStateOf("") }
     var showInlinePreview by remember { mutableStateOf(false) }
+    var showAdvancedConfig by remember { mutableStateOf(!state.isRunning) }
+    var containerStageFile by remember { mutableStateOf<File?>(null) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -112,15 +127,36 @@ fun WebUiScreen(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        PixelHeroCard(
+        EditorialMasthead(
+            indexTag = "02 / REMOTE CONSOLE",
             title = vm.t("webui_title"),
             subtitle = vm.t("webui_subtitle"),
-            icon = Icons.Filled.Http,
-            badgeText = if (state.isRunning) "LIVE :${state.config.port}" else "IDLE"
+            badgeText = if (state.isRunning) "${vm.t("webui_status_live")} :${state.config.port}" else vm.t("webui_status_idle")
         )
 
-        // Primary Start / Stop & URL Card
-        PixelSectionCard {
+        // Primary Start / Stop & Live Status Console
+        EditorialBand {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (state.isRunning) EditorialSuccessGreen else MaterialTheme.colorScheme.outline)
+                )
+                Text(
+                    text = if (state.isRunning) "${vm.t("webui_status_live")} • ${state.config.bindHost}:${state.config.port}" else vm.t("webui_status_idle"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                EditorialTag(text = langCode.uppercase())
+            }
+            Spacer(Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -148,6 +184,7 @@ fun WebUiScreen(
                                 vm.startWebServer(cfg)
                             }
                         },
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f).testTag("start_webserver_button")
                     ) {
                         Icon(Icons.Filled.PowerSettingsNew, contentDescription = null)
@@ -160,6 +197,7 @@ fun WebUiScreen(
                             showInlinePreview = false
                             vm.stopWebServer()
                         },
+                        shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -172,6 +210,7 @@ fun WebUiScreen(
                     }
                     OutlinedButton(
                         onClick = { showInlinePreview = !showInlinePreview },
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Filled.Language, contentDescription = null)
@@ -184,12 +223,13 @@ fun WebUiScreen(
             if (state.isRunning) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -198,12 +238,8 @@ fun WebUiScreen(
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("Klyvopkg WebUI", state.activeUrl))
-                            vm.showMessage("URL copied")
-                        }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy URL")
+                        IconButton(onClick = { vm.copyToClipboard("Klyvopkg WebUI", state.activeUrl) }) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = vm.t("common_copy"))
                         }
                     }
                 }
@@ -219,11 +255,12 @@ fun WebUiScreen(
                 AndroidView(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(360.dp)
-                        .clip(RoundedCornerShape(18.dp)),
+                        .height(440.dp)
+                        .clip(RoundedCornerShape(10.dp)),
                     factory = { ctx ->
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
                             webViewClient = WebViewClient()
                             loadUrl(previewUrl)
                         }
@@ -232,54 +269,73 @@ fun WebUiScreen(
             }
         }
 
-        // Configuration Card
-        PixelSectionCard(title = "Server & Scope Configuration (${langCode.uppercase()})") {
-            ExposedDropdownMenuBox(expanded = hostExpanded, onExpandedChange = { hostExpanded = it }) {
-                OutlinedTextField(
-                    value = bindHost,
-                    onValueChange = { bindHost = it },
-                    label = { Text(vm.t("webui_bind_host")) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = hostExpanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
-                )
-                ExposedDropdownMenu(expanded = hostExpanded, onDismissRequest = { hostExpanded = false }) {
-                    hosts.forEach { h ->
-                        DropdownMenuItem(text = { Text(h) }, onClick = { bindHost = h; hostExpanded = false })
-                    }
+        // Collapsible Server Configuration
+        EditorialPanel {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(vm.t("webui_config_title"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { showAdvancedConfig = !showAdvancedConfig }) {
+                    Icon(
+                        if (showAdvancedConfig) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = null
+                    )
+                    Text(if (showAdvancedConfig) vm.t("common_close") else vm.t("common_edit"))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = portStr,
-                    onValueChange = { portStr = it.filter { c -> c.isDigit() } },
-                    label = { Text(vm.t("webui_port")) },
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = accessPin,
-                    onValueChange = { accessPin = it },
-                    label = { Text(vm.t("webui_pin")) },
-                    modifier = Modifier.weight(1f)
-                )
+
+            AnimatedVisibility(visible = showAdvancedConfig) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    ExposedDropdownMenuBox(expanded = hostExpanded, onExpandedChange = { hostExpanded = it }) {
+                        OutlinedTextField(
+                            value = bindHost,
+                            onValueChange = { bindHost = it },
+                            label = { Text(vm.t("webui_bind_host")) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = hostExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = hostExpanded, onDismissRequest = { hostExpanded = false }) {
+                            hosts.forEach { h ->
+                                DropdownMenuItem(text = { Text(h) }, onClick = { bindHost = h; hostExpanded = false })
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = portStr,
+                            onValueChange = { portStr = it.filter { c -> c.isDigit() } },
+                            label = { Text(vm.t("webui_port")) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = accessPin,
+                            onValueChange = { accessPin = it },
+                            label = { Text(vm.t("webui_pin")) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = rootScope,
+                        onValueChange = { rootScope = it },
+                        label = { Text(vm.t("webui_scope")) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ToggleRow(vm.t("webui_perm_browse"), allowBrowse) { allowBrowse = it }
+                    ToggleRow(vm.t("webui_perm_upload"), allowUpload) { allowUpload = it }
+                    ToggleRow(vm.t("webui_perm_pkg"), allowPkg) { allowPkg = it }
+                    ToggleRow(vm.t("webui_perm_text"), allowText) { allowText = it }
+                    ToggleRow(vm.t("webui_perm_apps"), allowApps) { allowApps = it }
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = rootScope,
-                onValueChange = { rootScope = it },
-                label = { Text(vm.t("webui_scope")) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            ToggleRow("File Browse & Download", allowBrowse) { allowBrowse = it }
-            ToggleRow("File Upload", allowUpload) { allowUpload = it }
-            ToggleRow("Remote Package Push", allowPkg) { allowPkg = it }
-            ToggleRow("Bidirectional Text Transfer", allowText) { allowText = it }
-            ToggleRow("Installed Apps Read & APK Pull", allowApps) { allowApps = it }
         }
 
         if (state.uploadedPackagePaths.isNotEmpty()) {
-            PixelSectionCard(title = "Uploaded Packages Inbox") {
+            EditorialPanel(title = vm.t("webui_inbox_title"), indexLabel = "INBOX", icon = Icons.Filled.Inventory2) {
                 state.uploadedPackagePaths.take(6).forEach { p ->
                     val f = File(p)
                     Row(
@@ -287,14 +343,31 @@ fun WebUiScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(f.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        AssistChip(onClick = { onInspectInboxPackage(f) }, label = { Text("Inspect") })
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(f.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(formatBytes(f.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AssistChip(onClick = { onInspectInboxPackage(f) }, label = { Text(vm.t("common_open")) })
+                            AssistChip(onClick = { containerStageFile = f }, label = { Text(vm.t("pkg_install_container")) })
+                        }
                     }
                 }
             }
         }
 
-        PixelSectionCard(title = vm.t("webui_text_transfer")) {
+        // Bidirectional Clipboard & Text Bridge
+        EditorialPanel(title = vm.t("webui_text_transfer"), indexLabel = "CLIP") {
+            OutlinedButton(
+                onClick = { vm.sendClipboardToWebUi() },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth().testTag("push_clipboard_webui_button")
+            ) {
+                Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(vm.t("webui_send_clipboard"))
+            }
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = sendTextInput,
@@ -306,22 +379,62 @@ fun WebUiScreen(
                     vm.webServer.pushDeviceText(sendTextInput)
                     sendTextInput = ""
                 }) {
-                    Icon(Icons.Filled.Send, contentDescription = "Send")
+                    Icon(Icons.Filled.Send, contentDescription = vm.t("webui_send_text"))
                 }
             }
             state.receivedTexts.take(8).forEach { msg ->
-                Text(msg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                val cleanBody = msg.replace(Regex("^\\[(Web|Device)]\\s*"), "")
+                val foundUrl = vm.extractFirstUrl(cleanBody)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (foundUrl != null) {
+                            IconButton(onClick = { vm.inspectUrl(foundUrl) }) {
+                                Icon(Icons.Filled.CloudDownload, contentDescription = vm.t("webui_inspect_url"), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        IconButton(onClick = { vm.copyToClipboard("WebUI Bridge", cleanBody) }) {
+                            Icon(Icons.Filled.ContentCopy, contentDescription = vm.t("common_copy"), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
             }
         }
 
         if (state.requestLogs.isNotEmpty()) {
-            PixelSectionCard(title = vm.t("webui_logs")) {
+            EditorialPanel(title = vm.t("webui_logs"), indexLabel = "HTTP") {
                 state.requestLogs.take(12).forEach { l ->
-                    Text(l, style = MaterialTheme.typography.labelSmall)
+                    Text(l, style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily))
                 }
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (containerStageFile != null) {
+        val f = containerStageFile!!
+        ContainerTargetPickerDialog(
+            vm = vm,
+            containers = containers,
+            showKeepDataToggle = false,
+            onDismiss = { containerStageFile = null },
+            onSelect = { cid, _ ->
+                containerStageFile = null
+                vm.stageFileToContainer(f, cid)
+            }
+        )
     }
 }
 
@@ -332,7 +445,7 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

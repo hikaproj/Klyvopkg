@@ -1,14 +1,28 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.KlyvoApp
+import com.example.MainActivity
 import com.example.browser.BrowserBookmark
 import com.example.browser.BrowserHistoryItem
 import com.example.browser.BrowserPlugin
@@ -17,9 +31,13 @@ import com.example.browser.KlyvoPluginBridge
 import com.example.browser.PluginPermission
 import com.example.browser.PluginRunAt
 import com.example.browser.SearchEngineOption
+import com.example.container.ContainerAppRecord
+import com.example.container.ContainerLaunchResult
+import com.example.container.KlyvoContainer
 import com.example.core.DataModuleId
 import com.example.core.DataModuleStats
 import com.example.core.RootExecResult
+import com.example.ui.theme.ThemeMode
 import com.example.files.FileBookmark
 import com.example.files.FileChecksums
 import com.example.files.FileNodeItem
@@ -54,7 +72,15 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
-    // --- Packages State ---
+    // --- Theme State ---
+    private val themePrefFile = File(app.filesDir, "theme_pref.txt")
+    private val _themeMode = MutableStateFlow(loadThemeMode())
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _dynamicColor = MutableStateFlow(loadDynamicColor())
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+
+    // --- Packages & Container State ---
     private val _parsedPackage = MutableStateFlow<ParsedPackageInfo?>(null)
     val parsedPackage: StateFlow<ParsedPackageInfo?> = _parsedPackage.asStateFlow()
 
@@ -69,6 +95,22 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _includeSystemApps = MutableStateFlow(false)
     val includeSystemApps: StateFlow<Boolean> = _includeSystemApps.asStateFlow()
+
+    companion object {
+        const val ACTION_LAUNCH_CONTAINER_APP = "com.hikaproj.app.klyvopkg.ACTION_LAUNCH_CONTAINER_APP"
+        const val EXTRA_CONTAINER_ID = "extra_container_id"
+        const val EXTRA_PACKAGE_NAME = "extra_package_name"
+    }
+
+    val containers: StateFlow<List<KlyvoContainer>> = app.containerEngine.containers
+    private val _activeContainerId = MutableStateFlow("default")
+    val activeContainerId: StateFlow<String> = _activeContainerId.asStateFlow()
+
+    private val _launchRuntimeDialogState = MutableStateFlow<ContainerLaunchResult?>(null)
+    val launchRuntimeDialogState: StateFlow<ContainerLaunchResult?> = _launchRuntimeDialogState.asStateFlow()
+
+    private val _pendingPackagesSubTab = MutableStateFlow<Int?>(null)
+    val pendingPackagesSubTab: StateFlow<Int?> = _pendingPackagesSubTab.asStateFlow()
 
     // --- Files & Remote State ---
     private val _leftPath = MutableStateFlow(app.fileManager.defaultStartPath())
@@ -171,6 +213,30 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun t(key: String): String = app.i18n.t(key)
 
+    private fun loadThemeMode(): ThemeMode {
+        return runCatching {
+            if (!themePrefFile.exists()) ThemeMode.AUTO
+            else ThemeMode.valueOf(themePrefFile.readText().lines().firstOrNull()?.trim() ?: "AUTO")
+        }.getOrDefault(ThemeMode.AUTO)
+    }
+
+    private fun loadDynamicColor(): Boolean {
+        return runCatching {
+            if (!themePrefFile.exists()) false
+            else themePrefFile.readText().lines().getOrNull(1)?.trim()?.toBooleanStrictOrNull() ?: false
+        }.getOrDefault(false)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        runCatching { themePrefFile.writeText("${mode.name}\n${_dynamicColor.value}") }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        _dynamicColor.value = enabled
+        runCatching { themePrefFile.writeText("${_themeMode.value.name}\n$enabled") }
+    }
+
     fun showMessage(msg: String) {
         _toastMessage.value = msg
     }
@@ -179,13 +245,84 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         _toastMessage.value = null
     }
 
+    // --- Clipboard Utilities ---
+    fun readClipboardText(): String? {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        val clip = cm.primaryClip ?: return null
+        if (clip.itemCount <= 0) return null
+        val item = clip.getItemAt(0)
+        return item.coerceToText(app)?.toString()?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    fun copyToClipboard(label: String, text: String) {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        showMessage("${t("common_copy")}: ${text.take(40)}")
+    }
+
+    fun extractFirstUrl(raw: String): String? {
+        val match = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE).find(raw)
+        return match?.value?.trimEnd('.', ',', ')', ']')
+    }
+
+    fun inspectFromClipboard(onReady: () -> Unit = {}) {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = cm?.primaryClip
+        val firstItem = if (clip != null && clip.itemCount > 0) clip.getItemAt(0) else null
+        val clipUri = firstItem?.uri
+        if (clipUri != null) {
+            inspectUris(listOf(clipUri))
+            onReady()
+            return
+        }
+        val text = firstItem?.coerceToText(app)?.toString()?.trim().orEmpty()
+        if (text.isBlank()) {
+            showMessage(t("pkg_clipboard_empty"))
+            return
+        }
+        val url = extractFirstUrl(text)
+        if (url != null) {
+            inspectUrl(url)
+            onReady()
+            return
+        }
+        if (text.startsWith("content://") || text.startsWith("file://")) {
+            inspectUris(listOf(Uri.parse(text)))
+            onReady()
+            return
+        }
+        val candidateFile = File(text.removePrefix("file://"))
+        if (candidateFile.exists() && candidateFile.isFile) {
+            inspectLocalFile(candidateFile, onReady)
+            return
+        }
+        val pkgMatch = _installedApps.value.firstOrNull {
+            it.packageName.equals(text, ignoreCase = true)
+        }
+        if (pkgMatch != null) {
+            inspectInstalledApp(pkgMatch, onReady)
+            return
+        }
+        showMessage(t("pkg_clipboard_empty"))
+    }
+
+    fun sendClipboardToWebUi() {
+        val text = readClipboardText()
+        if (text.isNullOrBlank()) {
+            showMessage(t("pkg_clipboard_empty"))
+            return
+        }
+        webServer.pushDeviceText(text)
+        showMessage("${t("webui_send_clipboard")}: ${text.take(36)}")
+    }
+
     // --- Packages ---
     fun inspectUris(uris: List<Uri>) {
         viewModelScope.launch {
             _isPackageBusy.value = true
             app.packageEngine.inspectFromUris(uris)
                 .onSuccess { _parsedPackage.value = it }
-                .onFailure { showMessage("Inspect failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_inspect_failed")}: ${it.message}") }
             _isPackageBusy.value = false
         }
     }
@@ -195,7 +332,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             _isPackageBusy.value = true
             app.packageEngine.inspectFromUrl(url)
                 .onSuccess { _parsedPackage.value = it }
-                .onFailure { showMessage("URL fetch failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_url_failed")}: ${it.message}") }
             _isPackageBusy.value = false
         }
     }
@@ -208,7 +345,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     _parsedPackage.value = it
                     onReady()
                 }
-                .onFailure { showMessage("Inspect failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_inspect_failed")}: ${it.message}") }
             _isPackageBusy.value = false
         }
     }
@@ -222,9 +359,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     _lastBuiltFile.value = file
                     refreshFiles(isLeft = false)
                     refreshDataModules()
-                    showMessage("Built & signed: ${file.name}")
+                    showMessage("${t("msg_built_signed")}: ${file.name}")
                 }
-                .onFailure { showMessage("Repack failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_repack_failed")}: ${it.message}") }
             _isPackageBusy.value = false
         }
     }
@@ -244,7 +381,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     _parsedPackage.value = it
                     onReady()
                 }
-                .onFailure { showMessage("Inspect failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_inspect_failed")}: ${it.message}") }
             _isPackageBusy.value = false
         }
     }
@@ -256,9 +393,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { f ->
                     _lastBuiltFile.value = f
                     refreshFiles(isLeft = false)
-                    showMessage("Extracted (${format.displayName}): ${f.name}")
+                    showMessage("${t("msg_extracted")} (${format.displayName}): ${f.name}")
                 }
-                .onFailure { showMessage("Extract failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_extract_failed")}: ${it.message}") }
             _isPackageBusy.value = false
         }
     }
@@ -266,8 +403,8 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
     fun fetchCategoriesFromUrl(url: String) {
         viewModelScope.launch {
             app.categoryCatalog.fetchFromUrl(url)
-                .onSuccess { count -> showMessage("Loaded $count categories") }
-                .onFailure { showMessage("Category fetch failed: ${it.message}") }
+                .onSuccess { count -> showMessage("${t("msg_loaded_categories")}: $count") }
+                .onFailure { showMessage("${t("msg_cat_failed")}: ${it.message}") }
         }
     }
 
@@ -275,13 +412,13 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         app.categoryCatalog.addCustomCategory(
             AppCategoryItem(id, code, labelEn, labelJa, 24, "Custom", "User added")
         )
-        showMessage("Added category: $labelJa")
+        showMessage("${t("msg_added_category")}: $labelJa")
     }
 
     fun installBuiltPackageWithRoot(file: File) {
         viewModelScope.launch {
             if (!app.rootShell.status.value.isRooted) {
-                showMessage("Root access is not available")
+                showMessage("${t("settings_root_env")}: ${t("settings_root_not_rooted")}")
                 return@launch
             }
             _isPackageBusy.value = true
@@ -297,13 +434,388 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             }
             _isPackageBusy.value = false
             if (res.exitCode == 0) {
-                showMessage("Root install succeeded")
+                showMessage(t("msg_root_install_ok"))
                 refreshInstalledApps()
             } else {
-                showMessage("Root install failed: ${res.stderr.ifBlank { res.stdout }}")
+                showMessage("${t("msg_root_install_failed")}: ${res.stderr.ifBlank { res.stdout }}")
             }
         }
     }
+
+    fun uninstallInstalledApp(packageName: String) {
+        try {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(intent)
+        } catch (e: Exception) {
+            showMessage("Uninstall intent failed: ${e.message}")
+        }
+    }
+
+    fun openPlayStoreListing(packageName: String) {
+        try {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(intent)
+        } catch (e: Exception) {
+            showMessage("Open store failed: ${e.message}")
+        }
+    }
+
+    // --- Klyvo Containers ---
+    fun selectContainer(id: String) {
+        _activeContainerId.value = id
+    }
+
+    fun dismissLaunchRuntimeDialog() {
+        _launchRuntimeDialogState.value = null
+    }
+
+    fun consumePendingPackagesSubTab() {
+        _pendingPackagesSubTab.value = null
+    }
+
+    fun handleIncomingShortcutIntent(intent: Intent?) {
+        if (intent?.action != ACTION_LAUNCH_CONTAINER_APP) return
+        val cid = intent.getStringExtra(EXTRA_CONTAINER_ID) ?: return
+        val pkg = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: return
+        _activeContainerId.value = cid
+        _pendingPackagesSubTab.value = 1
+        launchContainerApp(cid, pkg)
+    }
+
+    fun createContainer(name: String, desc: String) {
+        viewModelScope.launch {
+            app.containerEngine.createContainer(name, desc)
+                .onSuccess { c ->
+                    _activeContainerId.value = c.id
+                    refreshDataModules()
+                    showMessage("${t("msg_created_container")}: ${c.name}")
+                }
+                .onFailure { showMessage(it.message ?: t("msg_export_failed")) }
+        }
+    }
+
+    fun cloneContainer(sourceId: String, newName: String) {
+        viewModelScope.launch {
+            app.containerEngine.cloneContainer(sourceId, newName)
+                .onSuccess { c ->
+                    _activeContainerId.value = c.id
+                    refreshDataModules()
+                    showMessage("${t("msg_cloned_container")}: ${c.name}")
+                }
+                .onFailure { showMessage(it.message ?: t("msg_export_failed")) }
+        }
+    }
+
+    fun deleteContainer(containerId: String) {
+        viewModelScope.launch {
+            app.containerEngine.deleteContainer(containerId)
+                .onSuccess {
+                    if (_activeContainerId.value == containerId) _activeContainerId.value = "default"
+                    refreshDataModules()
+                    showMessage(t("msg_deleted_container"))
+                }
+                .onFailure { showMessage(it.message ?: t("msg_export_failed")) }
+        }
+    }
+
+    fun exportContainerBundle(containerId: String, onDone: (File) -> Unit = {}) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.exportContainerBundle(containerId)
+                .onSuccess { file ->
+                    _lastBuiltFile.value = file
+                    refreshFiles(isLeft = false)
+                    showMessage("${t("msg_container_exported")}: ${file.name}")
+                    onDone(file)
+                }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun importContainerBundle(uri: Uri) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.importContainerBundle(uri)
+                .onSuccess { c ->
+                    _activeContainerId.value = c.id
+                    refreshDataModules()
+                    showMessage("${t("msg_container_imported")}: ${c.name}")
+                }
+                .onFailure { showMessage("${t("msg_import_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun moveOrCopyContainerApp(
+        sourceContainerId: String,
+        targetContainerId: String,
+        packageName: String,
+        move: Boolean,
+        includeData: Boolean
+    ) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.moveOrCopyApp(sourceContainerId, targetContainerId, packageName, move, includeData)
+                .onSuccess { rec ->
+                    _activeContainerId.value = targetContainerId
+                    refreshDataModules()
+                    showMessage("${t("msg_migrated_app")}: ${rec.appLabel}")
+                }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun installParsedToContainer(containerId: String, keepData: Boolean = true) {
+        val current = _parsedPackage.value ?: return
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.installOrReinstallPackage(containerId, current, _lastBuiltFile.value, keepData)
+                .onSuccess { rec ->
+                    _activeContainerId.value = containerId
+                    refreshDataModules()
+                    showMessage("${rec.appLabel} v${rec.versionName}")
+                }
+                .onFailure { showMessage("${t("msg_repack_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun stageFileToContainer(file: File, containerId: String, onReady: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.packageEngine.inspectLocalFile(file)
+                .onSuccess { parsed ->
+                    _parsedPackage.value = parsed
+                    app.containerEngine.installOrReinstallPackage(containerId, parsed, file, keepDataOnReinstall = true)
+                        .onSuccess { rec ->
+                            _activeContainerId.value = containerId
+                            refreshDataModules()
+                            showMessage("${rec.appLabel} v${rec.versionName}")
+                            onReady()
+                        }
+                        .onFailure { showMessage("${t("msg_repack_failed")}: ${it.message}") }
+                }
+                .onFailure { showMessage("${t("msg_inspect_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun installInstalledAppToContainer(appSummary: InstalledAppSummary, containerId: String) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.installFromInstalledApp(containerId, appSummary, keepDataOnReinstall = true)
+                .onSuccess { rec ->
+                    _activeContainerId.value = containerId
+                    refreshDataModules()
+                    showMessage("${rec.appLabel} v${rec.versionName}")
+                }
+                .onFailure { showMessage("${t("msg_repack_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun reinstallInContainer(containerId: String, packageName: String) {
+        viewModelScope.launch {
+            app.containerEngine.reinstallInContainer(containerId, packageName)
+                .onSuccess { rec -> showMessage("${t("msg_reinstalled_count")} #${rec.reinstallCount}: ${rec.appLabel}") }
+                .onFailure { showMessage("${t("msg_repack_failed")}: ${it.message}") }
+        }
+    }
+
+    fun toggleContainerAppFreeze(containerId: String, packageName: String) {
+        viewModelScope.launch {
+            app.containerEngine.toggleFreeze(containerId, packageName)
+                .onSuccess { frozen -> showMessage(if (frozen) t("msg_frozen") else t("msg_unfrozen")) }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+        }
+    }
+
+    fun wipeContainerAppData(containerId: String, packageName: String) {
+        viewModelScope.launch {
+            app.containerEngine.wipeContainerAppData(containerId, packageName)
+                .onSuccess {
+                    refreshDataModules()
+                    showMessage(t("msg_wiped_data"))
+                }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+        }
+    }
+
+    fun uninstallFromContainer(containerId: String, packageName: String) {
+        viewModelScope.launch {
+            app.containerEngine.uninstallFromContainer(containerId, packageName)
+                .onSuccess {
+                    refreshDataModules()
+                    showMessage(t("msg_removed_container"))
+                }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+        }
+    }
+
+    fun exportContainerAppWithOptions(
+        containerId: String,
+        packageName: String,
+        targetFormat: PackageFormat,
+        includeData: Boolean,
+        onDone: (File) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.exportContainerAppWithOptions(containerId, packageName, targetFormat, includeData)
+                .onSuccess { f ->
+                    _lastBuiltFile.value = f
+                    refreshFiles(isLeft = false)
+                    showMessage("${t("msg_exported")}: ${f.name}")
+                    onDone(f)
+                }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun exportContainerApp(containerId: String, packageName: String, onDone: (File) -> Unit = {}) {
+        viewModelScope.launch {
+            _isPackageBusy.value = true
+            app.containerEngine.exportContainerAppArchive(containerId, packageName)
+                .onSuccess { f ->
+                    _lastBuiltFile.value = f
+                    refreshFiles(isLeft = false)
+                    showMessage("${t("msg_exported")}: ${f.name}")
+                    onDone(f)
+                }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
+            _isPackageBusy.value = false
+        }
+    }
+
+    fun launchContainerApp(containerId: String, packageName: String) {
+        viewModelScope.launch {
+            app.containerEngine.launchAppInContainer(containerId, packageName)
+                .onSuccess { res ->
+                    if (res.launchedOnHost) {
+                        showMessage("${t("cnt_launched_host")}: ${res.record.appLabel} (${res.isolatedTag})")
+                    } else {
+                        _launchRuntimeDialogState.value = res
+                    }
+                }
+                .onFailure { err ->
+                    if (err.message == "FROZEN_APP") {
+                        showMessage(t("cnt_launch_blocked_frozen"))
+                    } else {
+                        showMessage("${t("msg_export_failed")}: ${err.message}")
+                    }
+                }
+        }
+    }
+
+    fun installContainerAppWithRootAndLaunch(rec: ContainerAppRecord, containerId: String) {
+        viewModelScope.launch {
+            if (!app.rootShell.status.value.isRooted) {
+                showMessage("${t("settings_root_env")}: ${t("settings_root_not_rooted")}")
+                return@launch
+            }
+            _isPackageBusy.value = true
+            val pkgDir = File(rec.appRootPath, "package")
+            val apks = pkgDir.walkTopDown().filter { it.isFile && it.extension.equals("apk", true) }.toList()
+            val installRes = when {
+                apks.size == 1 -> app.rootShell.installSingleApkWithRoot(apks.first())
+                apks.size > 1 -> app.rootShell.installSplitApksWithRoot(apks)
+                else -> {
+                    val primary = File(pkgDir, rec.primaryStagedFile)
+                    if (primary.exists()) {
+                        val tmpDir = File(app.cacheDir, "cnt_root_${System.currentTimeMillis()}").apply { mkdirs() }
+                        app.fileManager.extractArchive(primary.absolutePath, tmpDir.absolutePath)
+                        val extractedApks = tmpDir.walkTopDown().filter { it.isFile && it.extension.equals("apk", true) }.toList()
+                        val r = if (extractedApks.size == 1) {
+                            app.rootShell.installSingleApkWithRoot(extractedApks.first())
+                        } else {
+                            app.rootShell.installSplitApksWithRoot(extractedApks)
+                        }
+                        tmpDir.deleteRecursively()
+                        r
+                    } else RootExecResult(-1, "", "No APK payload found")
+                }
+            }
+            _isPackageBusy.value = false
+            if (installRes.exitCode == 0) {
+                showMessage(t("msg_root_install_ok"))
+                refreshInstalledApps()
+                _launchRuntimeDialogState.value = null
+                launchContainerApp(containerId, rec.packageName)
+            } else {
+                showMessage("${t("msg_root_install_failed")}: ${installRes.stderr.ifBlank { installRes.stdout }}")
+            }
+        }
+    }
+
+    fun pinContainerAppShortcut(container: KlyvoContainer, rec: ContainerAppRecord) {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(app)) {
+            showMessage(t("cnt_shortcut_unsupported"))
+            return
+        }
+        val shortcutId = "klyvo_cnt_${container.id}_${rec.packageName}".take(64)
+        val launchIntent = Intent(app, MainActivity::class.java).apply {
+            action = ACTION_LAUNCH_CONTAINER_APP
+            putExtra(EXTRA_CONTAINER_ID, container.id)
+            putExtra(EXTRA_PACKAGE_NAME, rec.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val iconBitmap = buildContainerShortcutBitmap(rec, container.isolatedTag)
+        val shortcut = ShortcutInfoCompat.Builder(app, shortcutId)
+            .setShortLabel("${rec.appLabel} (${container.isolatedTag})".take(25))
+            .setLongLabel("${rec.appLabel} • ${container.name}")
+            .setIcon(IconCompat.createWithBitmap(iconBitmap))
+            .setIntent(launchIntent)
+            .build()
+        val ok = ShortcutManagerCompat.requestPinShortcut(app, shortcut, null)
+        showMessage(if (ok) t("cnt_shortcut_requested") else t("cnt_shortcut_unsupported"))
+    }
+
+    private fun buildContainerShortcutBitmap(rec: ContainerAppRecord, tag: String): Bitmap {
+        val hostBmp = runCatching {
+            app.packageManager.getApplicationIcon(rec.packageName).toBitmap(192, 192)
+        }.getOrNull()
+        val bmp = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        if (hostBmp != null) {
+            canvas.drawBitmap(hostBmp, 0f, 0f, null)
+        } else {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#141311") }
+            canvas.drawRoundRect(RectF(0f, 0f, 192f, 192f), 40f, 40f, bgPaint)
+            val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D94E1F") }
+            canvas.drawRect(0f, 0f, 20f, 192f, accentPaint)
+            val letter = rec.appLabel.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "K"
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 84f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(letter, 102f, 118f, textPaint)
+        }
+        // Container tag pill badge in bottom-right
+        val badgeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D94E1F") }
+        canvas.drawRoundRect(RectF(86f, 132f, 186f, 184f), 14f, 14f, badgeBg)
+        val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 24f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(tag.take(7), 136f, 167f, badgeText)
+        return bmp
+    }
+
+    fun listContainerFiles(rec: ContainerAppRecord): List<File> = app.containerEngine.listStagedFiles(rec)
 
     fun shareFile(file: File) {
         try {
@@ -315,7 +827,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             }
             app.startActivity(Intent.createChooser(intent, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            showMessage("Share error: ${e.message}")
+            showMessage("${t("msg_export_failed")}: ${e.message}")
         }
     }
 
@@ -326,9 +838,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     srcFile.inputStream().use { inp -> inp.copyTo(out) }
                 } ?: error("Cannot open output stream")
             }.onSuccess {
-                showMessage("Exported: ${srcFile.name}")
+                showMessage("${t("msg_exported")}: ${srcFile.name}")
             }.onFailure {
-                showMessage("Export failed: ${it.message}")
+                showMessage("${t("msg_export_failed")}: ${it.message}")
             }
         }
     }
@@ -392,9 +904,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess {
                     refreshFiles(true)
                     refreshFiles(false)
-                    showMessage(if (move) "Moved" else "Copied")
+                    showMessage(if (move) t("msg_moved") else t("msg_copied"))
                 }
-                .onFailure { showMessage("Operation failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
         }
     }
 
@@ -402,7 +914,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.fileManager.delete(path, _fileUseRoot.value)
                 .onSuccess { refreshFiles(isLeft) }
-                .onFailure { showMessage("Delete failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
         }
     }
 
@@ -410,7 +922,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.fileManager.rename(path, newName, _fileUseRoot.value)
                 .onSuccess { refreshFiles(isLeft) }
-                .onFailure { showMessage("Rename failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
         }
     }
 
@@ -419,9 +931,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             app.fileManager.compressToZip(paths, outZip)
                 .onSuccess {
                     refreshFiles(isLeft)
-                    showMessage("Created ${it.name}")
+                    showMessage("${t("msg_exported")}: ${it.name}")
                 }
-                .onFailure { showMessage("Zip failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
         }
     }
 
@@ -430,9 +942,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             app.fileManager.extractArchive(zipPath, destDir)
                 .onSuccess {
                     refreshFiles(isLeft)
-                    showMessage("Extracted to ${it.name}")
+                    showMessage("${t("msg_extracted")}: ${it.name}")
                 }
-                .onFailure { showMessage("Extract failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_extract_failed")}: ${it.message}") }
         }
     }
 
@@ -476,9 +988,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         _windowsDrives.value = emptyList()
                     }
-                    showMessage("Connected to ${preset.host}")
+                    showMessage("${t("msg_connected")}: ${preset.host}")
                 }
-                .onFailure { showMessage("Connect failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_connect_failed")}: ${it.message}") }
         }
     }
 
@@ -486,7 +998,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _windowsDrives.value = app.remoteTransfer.detectWindowsDrives()
             if (_windowsDrives.value.isEmpty()) {
-                showMessage("No Windows SFTP drives probed (try /C:/ manually)")
+                showMessage("${t("files_probe_drives")} -> /C:/")
             }
         }
     }
@@ -498,7 +1010,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     _remotePath.value = path
                     _remoteEntries.value = it
                 }
-                .onFailure { showMessage("Remote ls failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_connect_failed")}: ${it.message}") }
         }
     }
 
@@ -515,12 +1027,12 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.remoteTransfer.downloadFile(entry.fullPath, entry.name)
                 .onSuccess { file ->
-                    showMessage("Downloaded: ${file.name}")
+                    showMessage("${t("msg_downloaded")}: ${file.name}")
                     if (inspectAfter) {
                         inspectLocalFile(file, onInspectReady)
                     }
                 }
-                .onFailure { showMessage("Download failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_download_failed")}: ${it.message}") }
         }
     }
 
@@ -529,9 +1041,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             app.remoteTransfer.uploadFile(localFile, _remotePath.value)
                 .onSuccess {
                     listRemoteDir(_remotePath.value)
-                    showMessage("Uploaded ${localFile.name}")
+                    showMessage("${t("msg_uploaded")}: ${localFile.name}")
                 }
-                .onFailure { showMessage("Upload failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_upload_failed")}: ${it.message}") }
         }
     }
 
@@ -545,9 +1057,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     app.startService(svcIntent)
                 }
-                showMessage("Web server started: $url")
+                showMessage("${t("msg_webserver_started")}: $url")
             }
-            .onFailure { showMessage("Web server error: ${it.message}") }
+            .onFailure { showMessage("${t("msg_webserver_error")}: ${it.message}") }
     }
 
     fun stopWebServer() {
@@ -582,9 +1094,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { rec ->
                 _benchmarkHistory.value = app.benchmarkEngine.saveRecord(rec)
                 refreshDataModules()
-                showMessage("${type.labelEn} Score: ${rec.score}")
+                showMessage("${t("bench_${type.name.lowercase()}_title")}: ${rec.score}")
             }.onFailure {
-                showMessage("Benchmark failed: ${it.message}")
+                showMessage("${t("msg_bench_failed")}: ${it.message}")
             }
             _runningBenchmark.value = null
             _benchmarkProgress.value = 0f
@@ -602,7 +1114,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     val fileName = url.substringAfterLast('/').substringBefore('?').ifBlank { "plugin_pkg.apk" }
                     app.browserRepo.downloadToLocal(url, fileName)
                         .onSuccess { file -> onInspectPackageFromPlugin(file) }
-                        .onFailure { showMessage("Plugin fetch failed: ${it.message}") }
+                        .onFailure { showMessage("${t("msg_plugin_failed")}: ${it.message}") }
                 }
             },
             onLog = { line -> app.browserRepo.appendPluginLog(line) }
@@ -612,7 +1124,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
     fun openNewTab(url: String = _searchEngine.value.homeUrl, incognito: Boolean = false) {
         val newTab = BrowserTabState(
             id = "tab_${System.currentTimeMillis()}",
-            title = if (incognito) "Private" else "Google",
+            title = if (incognito) t("browser_tab_private") else _searchEngine.value.label,
             url = url,
             isIncognito = incognito
         )
@@ -655,7 +1167,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             _browserBookmarks.value.filterNot { it.url == url }
         _browserBookmarks.value = updated
         app.browserRepo.saveBookmarks(updated)
-        showMessage("Bookmarked")
+        showMessage(t("msg_bookmarked"))
     }
 
     fun recordHistory(title: String, url: String, isIncognito: Boolean) {
@@ -681,7 +1193,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         }
         _browserPlugins.value = updated
         app.browserRepo.savePlugins(updated)
-        showMessage("Saved plugin: ${plugin.name}")
+        showMessage("${t("msg_plugin_saved")}: ${plugin.name}")
     }
 
     fun addCustomPlugin(
@@ -712,7 +1224,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.browserRepo.importPluginFromUrl(url)
                 .onSuccess { plugin -> savePlugin(plugin) }
-                .onFailure { showMessage("Plugin import failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_plugin_failed")}: ${it.message}") }
         }
     }
 
@@ -733,9 +1245,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             app.browserRepo.downloadToLocal(url, fileName)
                 .onSuccess { file ->
                     _lastDownloadedFile.value = file
-                    showMessage("Downloaded: ${file.name}")
+                    showMessage("${t("msg_downloaded")}: ${file.name}")
                 }
-                .onFailure { showMessage("Download failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_download_failed")}: ${it.message}") }
         }
     }
 
@@ -751,6 +1263,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.dataManager.deleteModules(selected, cascade)
                 .onSuccess { deleted ->
+                    app.containerEngine.reload()
                     refreshDataModules()
                     _fileBookmarks.value = app.fileManager.loadBookmarks()
                     _remotePresets.value = app.remoteTransfer.loadPresets()
@@ -759,9 +1272,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     _browserBookmarks.value = app.browserRepo.loadBookmarks()
                     _browserHistory.value = app.browserRepo.loadHistory()
                     _browserPlugins.value = app.browserRepo.loadPlugins()
-                    showMessage("Deleted ${deleted.size} module(s)")
+                    showMessage("${t("msg_deleted_modules")}: ${deleted.size}")
                 }
-                .onFailure { showMessage(it.message ?: "Delete blocked by dependencies") }
+                .onFailure { showMessage(it.message ?: t("msg_export_failed")) }
         }
     }
 
@@ -770,9 +1283,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
             app.dataManager.exportBackupToJson(selected, includeDeps)
                 .onSuccess { file ->
                     onCreated(file)
-                    showMessage("Backup prepared: ${file.name}")
+                    showMessage("${t("msg_backup_ready")}: ${file.name}")
                 }
-                .onFailure { showMessage("Export failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_export_failed")}: ${it.message}") }
         }
     }
 
@@ -780,6 +1293,7 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.dataManager.importBackupFromUri(uri, null, overwrite)
                 .onSuccess { list ->
+                    app.containerEngine.reload()
                     refreshDataModules()
                     _fileBookmarks.value = app.fileManager.loadBookmarks()
                     _remotePresets.value = app.remoteTransfer.loadPresets()
@@ -788,9 +1302,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                     _browserBookmarks.value = app.browserRepo.loadBookmarks()
                     _browserHistory.value = app.browserRepo.loadHistory()
                     _browserPlugins.value = app.browserRepo.loadPlugins()
-                    showMessage("Restored ${list.size} module(s)")
+                    showMessage("${t("msg_restored_modules")}: ${list.size}")
                 }
-                .onFailure { showMessage("Import failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_import_failed")}: ${it.message}") }
         }
     }
 
@@ -814,9 +1328,9 @@ class KlyvoViewModel(application: Application) : AndroidViewModel(application) {
                         app.i18n.setLanguage(packs.first().code)
                     }
                     refreshDataModules()
-                    showMessage("Imported ${packs.size} language pack(s)")
+                    showMessage("${t("msg_imported_langs")}: ${packs.size}")
                 }
-                .onFailure { showMessage("Language import failed: ${it.message}") }
+                .onFailure { showMessage("${t("msg_import_failed")}: ${it.message}") }
         }
     }
 }

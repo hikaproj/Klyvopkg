@@ -8,6 +8,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -141,7 +143,7 @@ fun BrowserScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Compact, well-aligned Pill Tab Strip (fixes overlapping/oversized chip heights)
+        // Editorial Architectural Tab Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -153,28 +155,28 @@ fun BrowserScreen(
             tabs.forEachIndexed { idx, tab ->
                 val isSelected = idx == activeIdx
                 Surface(
-                    shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = if (isSelected) 2.dp else 0.dp,
-                    modifier = Modifier.clip(CircleShape).clickable { vm.selectTab(idx) }
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.selectTab(idx) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (tab.isIncognito) {
                             Icon(
                                 Icons.Filled.VisibilityOff,
-                                contentDescription = "Private",
+                                contentDescription = vm.t("browser_tab_private"),
                                 modifier = Modifier.size(14.dp).padding(end = 2.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.width(4.dp))
                         }
                         Text(
                             text = tab.title.take(16).ifBlank { "Tab ${idx + 1}" },
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            color = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -182,13 +184,14 @@ fun BrowserScreen(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(28.dp)
-                                .clip(CircleShape)
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable { vm.closeTab(idx) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Filled.Close,
-                                contentDescription = "Close tab",
+                                contentDescription = vm.t("common_close"),
+                                tint = if (isSelected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -196,25 +199,26 @@ fun BrowserScreen(
                 }
             }
             IconButton(onClick = { vm.openNewTab(incognito = false) }) {
-                Icon(Icons.Filled.Add, contentDescription = "New tab")
+                Icon(Icons.Filled.Add, contentDescription = vm.t("browser_new_tab"))
             }
             IconButton(onClick = { vm.openNewTab(url = searchEngine.homeUrl, incognito = true) }) {
-                Icon(Icons.Filled.VisibilityOff, contentDescription = "New private tab")
+                Icon(Icons.Filled.VisibilityOff, contentDescription = vm.t("browser_new_private_tab"))
             }
         }
 
-        // Sleek Pixel Pill Omnibox + Essential Navigation Row (prevents squeezing WebView)
+        // Crisp Editorial Omnibox + Paste & Go + Reload
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -243,8 +247,19 @@ fun BrowserScreen(
                         modifier = Modifier.fillMaxWidth().testTag("browser_omnibox")
                     )
                 }
+                IconButton(onClick = {
+                    val clip = vm.readClipboardText()
+                    if (!clip.isNullOrBlank()) {
+                        omniboxText = clip
+                        navigateToInput(clip)
+                    } else {
+                        vm.showMessage(vm.t("pkg_clipboard_empty"))
+                    }
+                }) {
+                    Icon(Icons.Filled.ContentPaste, contentDescription = vm.t("browser_paste_go"), modifier = Modifier.size(18.dp))
+                }
                 IconButton(onClick = { webViewRef?.reload() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Reload", modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.Refresh, contentDescription = vm.t("browser_reload"), modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -259,19 +274,19 @@ fun BrowserScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { webViewRef?.goBack() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = vm.t("common_back"))
                 }
                 IconButton(onClick = { webViewRef?.goForward() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = vm.t("browser_forward"))
                 }
                 IconButton(onClick = { navigateToInput(searchEngine.homeUrl) }) {
-                    Icon(Icons.Filled.Home, contentDescription = "Home")
+                    Icon(Icons.Filled.Home, contentDescription = vm.t("browser_home"))
                 }
                 val isBookmarked = bookmarks.any { it.url == activeTab.url }
                 IconButton(onClick = { vm.addBrowserBookmark(activeTab.title, activeTab.url) }) {
                     Icon(
                         if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        contentDescription = "Bookmark"
+                        contentDescription = vm.t("files_bookmark")
                     )
                 }
             }
@@ -315,12 +330,12 @@ fun BrowserScreen(
                             onClick = { showOverflow = false; showHistoryDialog = true }
                         )
                         DropdownMenuItem(
-                            text = { Text("Find in page") },
+                            text = { Text(vm.t("browser_find_page")) },
                             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                             onClick = { showOverflow = false; showFindBar = !showFindBar }
                         )
                         DropdownMenuItem(
-                            text = { Text("Desktop site: ${if (activeTab.desktopMode) "ON" else "OFF"}") },
+                            text = { Text("${vm.t("browser_desktop_site")}: ${if (activeTab.desktopMode) "ON" else "OFF"}") },
                             leadingIcon = { Icon(Icons.Filled.DesktopWindows, contentDescription = null) },
                             onClick = {
                                 showOverflow = false
@@ -329,7 +344,7 @@ fun BrowserScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Force dark: ${if (activeTab.forceDark) "ON" else "OFF"}") },
+                            text = { Text("${vm.t("browser_force_dark")}: ${if (activeTab.forceDark) "ON" else "OFF"}") },
                             leadingIcon = { Icon(Icons.Filled.DarkMode, contentDescription = null) },
                             onClick = {
                                 showOverflow = false
@@ -338,7 +353,7 @@ fun BrowserScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Search Engine (${searchEngine.label})") },
+                            text = { Text("${vm.t("browser_search_engine")} (${searchEngine.label})") },
                             onClick = { showOverflow = false; showSearchEngineDialog = true }
                         )
                     }
@@ -357,11 +372,11 @@ fun BrowserScreen(
                         findQuery = it
                         webViewRef?.findAllAsync(it)
                     },
-                    label = { Text("Find in page") },
+                    label = { Text(vm.t("browser_find_page")) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { webViewRef?.findNext(true) }) { Text("Next") }
+                TextButton(onClick = { webViewRef?.findNext(true) }) { Text(vm.t("browser_next")) }
                 TextButton(onClick = { showFindBar = false; webViewRef?.clearMatches() }) { Text(vm.t("common_close")) }
             }
         }
@@ -379,7 +394,7 @@ fun BrowserScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(f.name, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    Button(onClick = { onInspectDownloadedPackage(f) }) { Text("Inspect") }
+                    Button(onClick = { onInspectDownloadedPackage(f) }) { Text(vm.t("files_inspect_short")) }
                 }
             }
         }
@@ -501,8 +516,12 @@ fun BrowserScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PixelPillTabs(
-                        tabs = listOf("Installed", "Create / Import", "SDK & Logs"),
+                    EditorialRuleTabs(
+                        tabs = listOf(
+                            vm.t("browser_plugin_installed"),
+                            vm.t("browser_plugin_create"),
+                            vm.t("browser_plugin_sdk")
+                        ),
                         selectedIndex = pluginTab,
                         onSelect = { pluginTab = it }
                     )
@@ -530,7 +549,7 @@ fun BrowserScreen(
                                         Switch(checked = p.enabled, onCheckedChange = { vm.togglePlugin(p.id) })
                                         if (!p.isBuiltIn) {
                                             IconButton(onClick = { vm.deletePlugin(p.id) }) {
-                                                Icon(Icons.Filled.Delete, contentDescription = "Delete plugin")
+                                                Icon(Icons.Filled.Delete, contentDescription = vm.t("common_delete"))
                                             }
                                         }
                                     }
@@ -538,21 +557,21 @@ fun BrowserScreen(
                             }
                         }
                         1 -> {
-                            Text("Import from Userscript / JSON URL", style = MaterialTheme.typography.titleSmall)
+                            Text(vm.t("browser_plugin_import"), style = MaterialTheme.typography.titleSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
                                     value = importUrl,
                                     onValueChange = { importUrl = it },
-                                    label = { Text("Plugin URL (.js / .json)") },
+                                    label = { Text("URL (.js / .json)") },
                                     modifier = Modifier.weight(1f)
                                 )
                                 Button(onClick = {
                                     if (importUrl.isNotBlank()) vm.importPluginFromUrl(importUrl)
-                                }) { Text("Import") }
+                                }) { Text(vm.t("settings_import")) }
                             }
-                            Text("Create Plugin", style = MaterialTheme.typography.titleSmall)
-                            OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = newMatch, onValueChange = { newMatch = it }, label = { Text("Match Pattern (* or *github*)") }, modifier = Modifier.fillMaxWidth())
+                            Text(vm.t("common_create"), style = MaterialTheme.typography.titleSmall)
+                            OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text(vm.t("common_name")) }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = newMatch, onValueChange = { newMatch = it }, label = { Text("Match (* / *github*)") }, modifier = Modifier.fillMaxWidth())
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 PluginRunAt.entries.forEach { ra ->
                                     FilterChip(selected = runAt == ra, onClick = { runAt = ra }, label = { Text(ra.name) })
@@ -568,14 +587,14 @@ fun BrowserScreen(
                                     )
                                 }
                             }
-                            OutlinedTextField(value = newCss, onValueChange = { newCss = it }, label = { Text("CSS Payload (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = newJs, onValueChange = { newJs = it }, label = { Text("JS Payload (uses window.klyvo)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = newCss, onValueChange = { newCss = it }, label = { Text("CSS") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = newJs, onValueChange = { newJs = it }, label = { Text("JS (window.klyvo)") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                             Button(onClick = {
                                 if (newName.isNotBlank() && (newJs.isNotBlank() || newCss.isNotBlank())) {
                                     vm.addCustomPlugin(newName, newMatch, runAt, selectedPerms.toSet(), newCss, newJs)
                                     newName = ""; newCss = ""; newJs = ""
                                 }
-                            }) { Text("Save Plugin") }
+                            }) { Text(vm.t("common_save")) }
                         }
                         else -> {
                             Text(
@@ -592,7 +611,7 @@ fun BrowserScreen(
                                 """.trimIndent(),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily)
                             )
-                            Text("Live API Logs (${pluginLogs.size}):", style = MaterialTheme.typography.titleSmall)
+                            Text("${vm.t("browser_logs_label")} (${pluginLogs.size}):", style = MaterialTheme.typography.titleSmall)
                             pluginLogs.take(15).forEach { log ->
                                 Text(log, style = MaterialTheme.typography.labelSmall)
                             }
@@ -604,7 +623,7 @@ fun BrowserScreen(
                 TextButton(onClick = {
                     showPluginsDialog = false
                     webViewRef?.reload()
-                }) { Text("Apply & Reload") }
+                }) { Text(vm.t("browser_plugin_apply")) }
             }
         )
     }
@@ -638,7 +657,7 @@ fun BrowserScreen(
             title = { Text(vm.t("browser_history")) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (history.isEmpty()) Text("No browsing history")
+                    if (history.isEmpty()) Text(vm.t("browser_no_history"))
                     history.take(30).forEach { h ->
                         Column(
                             modifier = Modifier.fillMaxWidth().clickable {
@@ -659,7 +678,7 @@ fun BrowserScreen(
     if (showSearchEngineDialog) {
         AlertDialog(
             onDismissRequest = { showSearchEngineDialog = false },
-            title = { Text("Search Engine") },
+            title = { Text(vm.t("browser_search_engine")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SearchEngineOption.entries.forEach { opt ->

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,12 +26,14 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.core.DataModuleId
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.ThemeMode
 import java.io.File
 
 @Composable
@@ -61,11 +65,18 @@ fun SettingsAndDataScreen(vm: KlyvoViewModel) {
     var subTab by remember { mutableIntStateOf(0) }
     if (subTab != 0) BackHandler { subTab = 0 }
 
-    val tabs = buildList {
-        add(vm.t("settings_lang"))
-        if (BuildConfig.FEATURE_DATA_BACKUP) add(vm.t("settings_backup"))
-        if (BuildConfig.FEATURE_ROOT_TOOLS) add(vm.t("settings_root"))
-        add(vm.t("settings_about"))
+    val tabLang = remember(langCode) { vm.t("settings_lang") }
+    val tabData = remember(langCode) { vm.t("settings_backup") }
+    val tabRoot = remember(langCode) { vm.t("settings_root") }
+    val tabAbout = remember(langCode) { vm.t("settings_about") }
+
+    val tabs = remember(langCode) {
+        buildList {
+            add(tabLang)
+            if (BuildConfig.FEATURE_DATA_BACKUP) add(tabData)
+            if (BuildConfig.FEATURE_ROOT_TOOLS) add(tabRoot)
+            add(tabAbout)
+        }
     }
 
     Column(
@@ -73,25 +84,25 @@ fun SettingsAndDataScreen(vm: KlyvoViewModel) {
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        PixelHeroCard(
+        EditorialMasthead(
+            indexTag = "04 / PREFERENCES",
             title = vm.t("settings_title"),
             subtitle = vm.t("settings_subtitle"),
-            icon = Icons.Filled.Settings,
             badgeText = langCode.uppercase()
         )
-        Spacer(Modifier.height(12.dp))
-        PixelPillTabs(
+        Spacer(Modifier.height(6.dp))
+        EditorialRuleTabs(
             tabs = tabs,
             selectedIndex = subTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
             onSelect = { subTab = it }
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         when (tabs.getOrNull(subTab) ?: "") {
-            vm.t("settings_lang") -> LanguagesTab(vm)
-            vm.t("settings_backup") -> DataDependencyTab(vm)
-            vm.t("settings_root") -> RootConsoleTab(vm)
-            else -> AboutLicenseTab()
+            tabLang -> LanguagesTab(vm)
+            tabData -> DataDependencyTab(vm)
+            tabRoot -> RootConsoleTab(vm)
+            else -> AboutLicenseTab(vm)
         }
     }
 }
@@ -102,6 +113,8 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
     val currentCode by vm.i18n.currentLanguageCode.collectAsStateWithLifecycle()
     val selectedPref by vm.i18n.selectedPreference.collectAsStateWithLifecycle()
     val customPacks by vm.i18n.customPacks.collectAsStateWithLifecycle()
+    val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
 
     var search by remember { mutableStateOf("") }
     var customUrls by remember { mutableStateOf("") }
@@ -117,8 +130,39 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // System Auto Option Card
-        PixelSectionCard {
+        EditorialPanel(title = vm.t("settings_theme"), indexLabel = "THEME", icon = Icons.Filled.Palette) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = themeMode == ThemeMode.AUTO,
+                    onClick = { vm.setThemeMode(ThemeMode.AUTO) },
+                    label = { Text(vm.t("settings_theme_auto")) }
+                )
+                FilterChip(
+                    selected = themeMode == ThemeMode.LIGHT,
+                    onClick = { vm.setThemeMode(ThemeMode.LIGHT) },
+                    label = { Text(vm.t("settings_theme_light")) }
+                )
+                FilterChip(
+                    selected = themeMode == ThemeMode.DARK,
+                    onClick = { vm.setThemeMode(ThemeMode.DARK) },
+                    label = { Text(vm.t("settings_theme_dark")) }
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(vm.t("settings_dynamic_color"), style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = dynamicColor, onCheckedChange = { vm.setDynamicColor(it) })
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // System Auto Option Band
+        EditorialBand {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -129,7 +173,7 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(vm.t("settings_lang_auto"), style = MaterialTheme.typography.titleSmall)
-                    Text("System Locale -> ${vm.i18n.resolveSystemLanguageCode()} (Active: $currentCode)", style = MaterialTheme.typography.labelSmall)
+                    Text("System -> ${vm.i18n.resolveSystemLanguageCode()} (${currentCode.uppercase()})", style = MaterialTheme.typography.labelSmall)
                 }
                 if (selectedPref == "auto") {
                     Icon(Icons.Filled.Check, contentDescription = "Auto active", tint = MaterialTheme.colorScheme.primary)
@@ -138,12 +182,12 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
         }
         Spacer(Modifier.height(8.dp))
 
-        PixelSectionCard(title = "Custom Language Pack URLs (JSON)") {
+        EditorialPanel(title = vm.t("settings_lang_custom"), indexLabel = "JSON") {
             OutlinedTextField(
                 value = customUrls,
                 onValueChange = { customUrls = it },
-                label = { Text("JSON language URLs (newline / comma separated)") },
-                minLines = 2,
+                label = { Text("JSON URL (comma / newline)") },
+                minLines = 1,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(6.dp))
@@ -151,11 +195,11 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
                 Button(onClick = { vm.importCustomLanguageUrls(customUrls) }) {
                     Icon(Icons.Filled.Language, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Fetch & Apply")
+                    Text(vm.t("settings_lang_fetch"))
                 }
                 if (customPacks.isNotEmpty()) {
                     OutlinedButton(onClick = { vm.i18n.clearCustomLanguagePacks() }) {
-                        Text("Clear Custom (${customPacks.size})")
+                        Text("${vm.t("common_delete")} (${customPacks.size})")
                     }
                 }
             }
@@ -164,7 +208,7 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            label = { Text("Search ${languages.size} languages (日本語 / English / ISO)") },
+            label = { Text("${vm.t("settings_lang_search")} (${languages.size})") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -172,7 +216,7 @@ private fun LanguagesTab(vm: KlyvoViewModel) {
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(filtered, key = { it.code }) { lang ->
                 val selected = selectedPref != "auto" && lang.code == currentCode
-                PixelSectionCard {
+                EditorialPanel {
                     Row(
                         modifier = Modifier.fillMaxWidth().clickable { vm.i18n.setLanguage(lang.code) },
                         verticalAlignment = Alignment.CenterVertically
@@ -216,7 +260,7 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PixelSectionCard(title = "Dependency-Safe Granular Actions") {
+        EditorialPanel(title = vm.t("settings_backup"), indexLabel = "DATA") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     enabled = selected.isNotEmpty(),
@@ -230,7 +274,7 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
                 ) {
                     Icon(Icons.Filled.Backup, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Export (${selected.size})")
+                    Text("${vm.t("settings_export")} (${selected.size})")
                 }
                 OutlinedButton(
                     onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -238,12 +282,12 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
                 ) {
                     Icon(Icons.Filled.Restore, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Import")
+                    Text(vm.t("settings_import"))
                 }
             }
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Overwrite existing on import", style = MaterialTheme.typography.bodySmall)
+                Text(vm.t("settings_overwrite"), style = MaterialTheme.typography.bodySmall)
                 Switch(checked = overwriteImport, onCheckedChange = { overwriteImport = it })
             }
             Spacer(Modifier.height(6.dp))
@@ -251,7 +295,7 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
                 OutlinedButton(onClick = {
                     selected.clear()
                     selected.addAll(DataModuleId.entries)
-                }) { Text("Select All") }
+                }) { Text(vm.t("settings_select_all")) }
                 OutlinedButton(
                     enabled = selected.isNotEmpty(),
                     onClick = {
@@ -269,7 +313,10 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
 
         modules.forEach { mod ->
             val checked = mod.id in selected
-            PixelSectionCard {
+            val keySuffix = mod.id.name.lowercase()
+            val title = vm.t("mod_title_$keySuffix")
+            val desc = vm.t("mod_desc_$keySuffix")
+            EditorialPanel {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable {
                         if (checked) selected.remove(mod.id) else selected.add(mod.id)
@@ -280,14 +327,22 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
                         if (it) selected.add(mod.id) else selected.remove(mod.id)
                     })
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${mod.id.titleJa} (${mod.id.titleEn})", style = MaterialTheme.typography.titleSmall)
-                        Text(mod.id.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("${formatBytes(mod.sizeBytes)} • ${mod.itemCountHint}", style = MaterialTheme.typography.labelSmall)
                         if (mod.id.dependsOn.isNotEmpty()) {
-                            Text("Depends on: ${mod.id.dependsOn.joinToString { it.titleEn }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                "${vm.t("settings_depends")}: ${mod.id.dependsOn.joinToString { vm.t("mod_title_${it.name.lowercase()}") }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                         if (mod.dependents.isNotEmpty()) {
-                            Text("Required by: ${mod.dependents.joinToString { it.titleEn }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                            Text(
+                                "${vm.t("settings_required_by")}: ${mod.dependents.joinToString { vm.t("mod_title_${it.name.lowercase()}") }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
                         }
                     }
                 }
@@ -300,13 +355,13 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
         val (req, cascaded) = deleteDialogInfo!!
         AlertDialog(
             onDismissRequest = { deleteDialogInfo = null },
-            title = { Text("Dependency Check") },
+            title = { Text(vm.t("common_delete")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Selected: ${req.joinToString { it.titleEn }}")
+                    Text(req.joinToString { vm.t("mod_title_${it.name.lowercase()}") })
                     if (cascaded.isNotEmpty()) {
                         Text(
-                            "Dependent modules will also be removed safely:\n• ${cascaded.joinToString("\n• ") { it.titleEn }}",
+                            "+ ${cascaded.joinToString(", ") { vm.t("mod_title_${it.name.lowercase()}") }}",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -318,7 +373,7 @@ private fun DataDependencyTab(vm: KlyvoViewModel) {
                     vm.deleteDataModules(req, cascade = true)
                     selected.clear()
                     deleteDialogInfo = null
-                }) { Text(if (cascaded.isNotEmpty()) "Cascade Delete" else vm.t("common_delete")) }
+                }) { Text(vm.t("common_delete")) }
             },
             dismissButton = { TextButton(onClick = { deleteDialogInfo = null }) { Text(vm.t("common_cancel")) } }
         )
@@ -337,25 +392,28 @@ private fun RootConsoleTab(vm: KlyvoViewModel) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PixelSectionCard(title = "Root Environment") {
-            PixelKeyValueRow("Status", if (rootStatus.isRooted) "Root Granted" else "Not Rooted / Denied")
-            PixelKeyValueRow("Solution", rootStatus.rootSolution)
-            PixelKeyValueRow("su Path", rootStatus.suBinaryPath ?: "Not found")
-            PixelKeyValueRow("SELinux", rootStatus.selinuxMode)
+        EditorialPanel(title = vm.t("settings_root_env"), indexLabel = "SU") {
+            EditorialSpecRow(
+                vm.t("settings_root_status"),
+                if (rootStatus.isRooted) vm.t("settings_root_granted") else vm.t("settings_root_not_rooted")
+            )
+            EditorialSpecRow(vm.t("settings_root_solution"), rootStatus.rootSolution)
+            EditorialSpecRow("su Path", rootStatus.suBinaryPath ?: "-")
+            EditorialSpecRow("SELinux", rootStatus.selinuxMode, showDivider = false)
             Spacer(Modifier.height(8.dp))
             Button(onClick = { vm.refreshRootStatus() }) { Text(vm.t("common_refresh")) }
         }
 
-        PixelSectionCard(title = "Root Shell (su -c)") {
-            OutlinedTextField(value = cmdInput, onValueChange = { cmdInput = it }, label = { Text("Shell command") }, modifier = Modifier.fillMaxWidth())
+        EditorialPanel(title = vm.t("settings_root_shell"), indexLabel = "SH") {
+            OutlinedTextField(value = cmdInput, onValueChange = { cmdInput = it }, label = { Text(vm.t("settings_root_cmd")) }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = { vm.runRootCommand(cmdInput) }) {
                     Icon(Icons.Filled.Terminal, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Execute")
+                    Text(vm.t("settings_exec"))
                 }
-                OutlinedButton(onClick = { vm.runRootCommand("pm list packages -3") }) { Text("3rd-party pkgs") }
+                OutlinedButton(onClick = { vm.runRootCommand("pm list packages -3") }) { Text("pm list -3") }
                 OutlinedButton(onClick = { confirmRebootCmd = "svc power reboot" }) { Text("Reboot") }
                 OutlinedButton(onClick = { confirmRebootCmd = "reboot recovery" }) { Text("Recovery") }
                 OutlinedButton(onClick = { confirmRebootCmd = "reboot bootloader" }) { Text("Bootloader") }
@@ -371,13 +429,13 @@ private fun RootConsoleTab(vm: KlyvoViewModel) {
     if (confirmRebootCmd != null) {
         AlertDialog(
             onDismissRequest = { confirmRebootCmd = null },
-            title = { Text("Confirm Root Power Action") },
-            text = { Text("Execute: su -c \"${confirmRebootCmd}\"?") },
+            title = { Text(vm.t("common_confirm")) },
+            text = { Text("su -c \"${confirmRebootCmd}\"?") },
             confirmButton = {
                 Button(onClick = {
                     vm.runRootCommand(confirmRebootCmd!!)
                     confirmRebootCmd = null
-                }) { Text("Confirm") }
+                }) { Text(vm.t("common_confirm")) }
             },
             dismissButton = { TextButton(onClick = { confirmRebootCmd = null }) { Text(vm.t("common_cancel")) } }
         )
@@ -385,21 +443,21 @@ private fun RootConsoleTab(vm: KlyvoViewModel) {
 }
 
 @Composable
-private fun AboutLicenseTab() {
+private fun AboutLicenseTab(vm: KlyvoViewModel) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        PixelSectionCard(title = "Klyvopkg Build Info") {
-            PixelKeyValueRow("App Name", "Klyvopkg")
-            PixelKeyValueRow("Author", "Hikaproj")
-            PixelKeyValueRow("License", "MIT License")
-            PixelKeyValueRow("Bundle ID", BuildConfig.APPLICATION_ID)
-            PixelKeyValueRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-            PixelKeyValueRow("Channel", BuildConfig.BUILD_CHANNEL)
-            PixelKeyValueRow("Included Languages", BuildConfig.INCLUDED_LANGUAGES)
+        EditorialPanel(title = vm.t("settings_about"), indexLabel = "INFO") {
+            EditorialSpecRow(vm.t("settings_app_name"), "Klyvopkg")
+            EditorialSpecRow(vm.t("settings_author"), "Hikaproj")
+            EditorialSpecRow(vm.t("settings_license"), "MIT License")
+            EditorialSpecRow(vm.t("pkg_bundle_id"), BuildConfig.APPLICATION_ID)
+            EditorialSpecRow(vm.t("settings_version_label"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            EditorialSpecRow(vm.t("settings_channel_label"), BuildConfig.BUILD_CHANNEL)
+            EditorialSpecRow(vm.t("settings_langs_label"), BuildConfig.INCLUDED_LANGUAGES, showDivider = false)
         }
-        PixelSectionCard(title = "MIT License") {
+        EditorialPanel(title = "MIT License", indexLabel = "LEGAL") {
             Text(
                 """
                 MIT License

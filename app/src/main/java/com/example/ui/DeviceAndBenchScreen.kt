@@ -10,6 +10,7 @@ import android.hardware.SensorManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.Memory
@@ -35,11 +35,13 @@ import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,10 +78,10 @@ fun DeviceAndBenchScreen(vm: KlyvoViewModel) {
     var subTab by remember { mutableIntStateOf(0) }
     if (subTab != 0) BackHandler { subTab = 0 }
 
-    val cpuzLabel = remember(langCode) { vm.t("device_cpuz") }
+    val hardwareLabel = remember(langCode) { vm.t("device_hardware") }
     val benchLabel = remember(langCode) { vm.t("device_bench") }
     val availableTabs = buildList {
-        if (BuildConfig.FEATURE_CPUZ) add(cpuzLabel)
+        if (BuildConfig.FEATURE_HARDWARE) add(hardwareLabel)
         if (BuildConfig.FEATURE_BENCHMARK) add(benchLabel)
     }
 
@@ -88,7 +90,7 @@ fun DeviceAndBenchScreen(vm: KlyvoViewModel) {
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        PixelPillTabs(
+        EditorialRuleTabs(
             tabs = availableTabs,
             selectedIndex = subTab.coerceIn(0, (availableTabs.size - 1).coerceAtLeast(0)),
             onSelect = { subTab = it }
@@ -97,14 +99,14 @@ fun DeviceAndBenchScreen(vm: KlyvoViewModel) {
 
         val label = availableTabs.getOrNull(subTab) ?: ""
         when (label) {
-            cpuzLabel -> CpuZHardwareTab(vm)
+            hardwareLabel -> HardwareSpecsTab(vm)
             benchLabel -> BenchmarkTab(vm)
         }
     }
 }
 
 @Composable
-private fun CpuZHardwareTab(vm: KlyvoViewModel) {
+private fun HardwareSpecsTab(vm: KlyvoViewModel) {
     val context = LocalContext.current
     val snap by vm.hardwareSnapshot.collectAsStateWithLifecycle()
     var liveSensors by remember { mutableStateOf(false) }
@@ -130,16 +132,15 @@ private fun CpuZHardwareTab(vm: KlyvoViewModel) {
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val s: HardwareSnapshot? = snap
         if (s == null) {
-            Text("Collecting hardware info...")
+            Text(vm.t("device_collecting"))
             return@Column
         }
 
-        // OEM + SoC Header with Vector Manufacturer Logos
-        PixelSectionCard {
+        EditorialBand {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +149,7 @@ private fun CpuZHardwareTab(vm: KlyvoViewModel) {
                 ManufacturerLogoBadge(vendorName = s.manufacturer, size = 50.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text("${s.manufacturer} ${s.model}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("SoC: ${s.socManufacturer} ${s.socModel}", style = MaterialTheme.typography.bodySmall)
+                    Text("SoC: ${s.socManufacturer} ${s.socModel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 ManufacturerLogoBadge(vendorName = s.socManufacturer, size = 44.dp)
                 IconButton(onClick = { vm.refreshHardware() }) {
@@ -157,21 +158,21 @@ private fun CpuZHardwareTab(vm: KlyvoViewModel) {
             }
         }
 
-        PixelSectionCard(title = "SoC & CPU Cores (${s.cpuCores} cores)") {
-            PixelKeyValueRow("SoC", "${s.socManufacturer} ${s.socModel}")
-            PixelKeyValueRow("Architecture", s.cpuArchitecture)
-            PixelKeyValueRow("Implementer", s.cpuImplementer)
-            PixelKeyValueRow("ABIs", s.supportedAbis.joinToString(", "))
-            PixelKeyValueRow("BogoMIPS", s.bogomips)
+        EditorialPanel(title = "${vm.t("device_soc_cpu")} (${s.cpuCores})", indexLabel = "HW-01") {
+            EditorialSpecRow("SoC", "${s.socManufacturer} ${s.socModel}")
+            EditorialSpecRow("Architecture", s.cpuArchitecture)
+            EditorialSpecRow("Implementer", s.cpuImplementer)
+            EditorialSpecRow("ABIs", s.supportedAbis.joinToString(", "))
+            EditorialSpecRow("BogoMIPS", s.bogomips, showDivider = s.cpuFeatures.isNotBlank())
             if (s.cpuFeatures.isNotBlank()) {
-                PixelKeyValueRow("ISA Features", s.cpuFeatures)
+                EditorialSpecRow("ISA Features", s.cpuFeatures, showDivider = false)
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             s.coreFreqs.forEach { core ->
                 val max = core.maxKhz.coerceAtLeast(1L)
                 val frac = (core.curKhz.toFloat() / max.toFloat()).coerceIn(0f, 1f)
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("CPU${core.coreIndex}", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(48.dp))
@@ -185,41 +186,41 @@ private fun CpuZHardwareTab(vm: KlyvoViewModel) {
             }
         }
 
-        PixelSectionCard(title = "GPU & Display") {
+        EditorialPanel(title = vm.t("device_gpu_disp"), indexLabel = "HW-02") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ManufacturerLogoBadge(vendorName = s.glVendor, size = 36.dp)
                 Column {
-                    Text(s.glRenderer, style = MaterialTheme.typography.titleSmall)
+                    Text(s.glRenderer, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text("${s.glVendor} • ${s.glVersion}", style = MaterialTheme.typography.labelSmall)
                 }
             }
             Spacer(Modifier.height(8.dp))
-            PixelKeyValueRow("Resolution", "${s.screenWidthPx} x ${s.screenHeightPx} px (${s.densityDpi} dpi)")
-            PixelKeyValueRow("Size / Refresh", "${s.screenInches}\" • ${s.refreshRateHz.toInt()} Hz (modes: ${s.supportedRefreshRates.joinToString { "${it.toInt()}Hz" }})")
-            PixelKeyValueRow("HDR / Wide Gamut", "HDR=${s.hdrSupported}, WideColor=${s.wideColorGamut}")
+            EditorialSpecRow("Resolution", "${s.screenWidthPx} x ${s.screenHeightPx} px (${s.densityDpi} dpi)")
+            EditorialSpecRow("Size / Refresh", "${s.screenInches}\" • ${s.refreshRateHz.toInt()} Hz (${s.supportedRefreshRates.joinToString { "${it.toInt()}Hz" }})")
+            EditorialSpecRow("HDR / Wide Gamut", "HDR=${s.hdrSupported}, WideColor=${s.wideColorGamut}", showDivider = false)
         }
 
-        PixelSectionCard(title = "Device & Android OS") {
-            PixelKeyValueRow("Model / Device", "${s.brand} ${s.model} (${s.device})")
-            PixelKeyValueRow("Board / Hardware", "${s.board} / ${s.hardware}")
-            PixelKeyValueRow("Android / API", "Android ${s.androidVersion} (API ${s.apiLevel})")
-            PixelKeyValueRow("Security Patch", s.securityPatch)
-            PixelKeyValueRow("Bootloader", s.bootloader)
-            PixelKeyValueRow("Build ID", s.buildId)
-            PixelKeyValueRow("Kernel", s.kernelRelease)
-            PixelKeyValueRow("ART / VM", s.javaVmVersion)
-            PixelKeyValueRow("Fingerprint", s.fingerprint)
+        EditorialPanel(title = vm.t("device_os"), indexLabel = "HW-03") {
+            EditorialSpecRow("Model / Device", "${s.brand} ${s.model} (${s.device})")
+            EditorialSpecRow("Board / Hardware", "${s.board} / ${s.hardware}")
+            EditorialSpecRow("Android / API", "Android ${s.androidVersion} (API ${s.apiLevel})")
+            EditorialSpecRow("Security Patch", s.securityPatch)
+            EditorialSpecRow("Bootloader", s.bootloader)
+            EditorialSpecRow("Build ID", s.buildId)
+            EditorialSpecRow("Kernel", s.kernelRelease)
+            EditorialSpecRow("ART / VM", s.javaVmVersion)
+            EditorialSpecRow("Fingerprint", s.fingerprint, showDivider = false)
         }
 
-        PixelSectionCard(title = "Memory, Storage & Partitions") {
+        EditorialPanel(title = vm.t("device_mem_storage"), indexLabel = "HW-04") {
             val ramUsed = (s.ramTotalBytes - s.ramAvailableBytes).coerceAtLeast(0L)
             val ramPct = if (s.ramTotalBytes > 0) ramUsed.toFloat() / s.ramTotalBytes else 0f
             Text("RAM: ${formatBytes(ramUsed)} / ${formatBytes(s.ramTotalBytes)} (Avail: ${formatBytes(s.ramAvailableBytes)})", style = MaterialTheme.typography.labelMedium)
-            LinearProgressIndicator(progress = { ramPct }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-            PixelKeyValueRow("Swap Total", formatBytes(s.swapTotalBytes))
-            PixelKeyValueRow("Internal Storage", "${formatBytes(s.internalFreeBytes)} free / ${formatBytes(s.internalTotalBytes)}")
+            LinearProgressIndicator(progress = { ramPct }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+            EditorialSpecRow("Swap Total", formatBytes(s.swapTotalBytes))
+            EditorialSpecRow("Internal Storage", "${formatBytes(s.internalFreeBytes)} / ${formatBytes(s.internalTotalBytes)}", showDivider = s.partitions.isNotEmpty())
             if (s.partitions.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text("Block Mounts (${s.partitions.size}):", style = MaterialTheme.typography.labelMedium)
                 s.partitions.take(8).forEach { m ->
                     Text(m, style = MaterialTheme.typography.labelSmall)
@@ -227,28 +228,28 @@ private fun CpuZHardwareTab(vm: KlyvoViewModel) {
             }
         }
 
-        PixelSectionCard(title = "Battery & Thermal Zones") {
-            PixelKeyValueRow("Charge", "${s.batteryLevelPct}% (${s.batteryStatus})")
-            PixelKeyValueRow("Health / Tech", "${s.batteryHealth} / ${s.batteryTech}")
-            PixelKeyValueRow("Temp / Voltage", "${s.batteryTempC} °C • ${s.batteryVoltageMv} mV • ${s.batteryCurrentMa} mA")
-            s.thermalZones.forEach { tz ->
-                PixelKeyValueRow("Thermal: ${tz.type}", "${"%.1f".format(tz.tempCelsius)} °C")
+        EditorialPanel(title = vm.t("device_battery_thermal"), indexLabel = "HW-05") {
+            EditorialSpecRow("Charge", "${s.batteryLevelPct}% (${s.batteryStatus})")
+            EditorialSpecRow("Health / Tech", "${s.batteryHealth} / ${s.batteryTech}")
+            EditorialSpecRow("Temp / Voltage", "${s.batteryTempC} °C • ${s.batteryVoltageMv} mV • ${s.batteryCurrentMa} mA", showDivider = s.thermalZones.isNotEmpty())
+            s.thermalZones.forEachIndexed { i, tz ->
+                EditorialSpecRow("Thermal: ${tz.type}", "${"%.1f".format(tz.tempCelsius)} °C", showDivider = i < s.thermalZones.lastIndex)
             }
         }
 
-        PixelSectionCard(title = "Sensors (${s.sensors.size})") {
+        EditorialPanel(title = "${vm.t("device_sensors")} (${s.sensors.size})", indexLabel = "HW-06") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Live Sensor Stream", style = MaterialTheme.typography.bodyMedium)
+                Text(vm.t("device_live_sensor"), style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = liveSensors, onCheckedChange = { liveSensors = it })
             }
             if (liveSensors && sensorReadings.isNotEmpty()) {
                 sensorReadings.forEach { (type, vals) ->
-                    PixelKeyValueRow("Live Type $type", vals)
+                    EditorialSpecRow("Live Type $type", vals)
                 }
             }
             Spacer(Modifier.height(6.dp))
-            s.sensors.take(25).forEach { sen ->
-                PixelKeyValueRow(sen.name, "${sen.vendor} • ${sen.powerMa} mA")
+            s.sensors.take(25).forEachIndexed { i, sen ->
+                EditorialSpecRow(sen.name, "${sen.vendor} • ${sen.powerMa} mA", showDivider = i < minOf(24, s.sensors.lastIndex))
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -274,7 +275,7 @@ private fun BenchmarkTab(vm: KlyvoViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (running != null) {
-            PixelSectionCard(title = "Running ${running!!.labelEn} Benchmark...") {
+            EditorialPanel(title = "${vm.t("device_running")} (${vm.t("bench_${running!!.name.lowercase()}_title")})") {
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
@@ -282,68 +283,76 @@ private fun BenchmarkTab(vm: KlyvoViewModel) {
         }
 
         val suites = listOf(
-            Triple(BenchmarkSuiteType.CPU, Icons.Filled.Memory, "Single & Multi-thread SHA-256, matrix & prime compute"),
-            Triple(BenchmarkSuiteType.GPU, Icons.Filled.Speed, "OpenGL ES 2.0 1080x1080 offscreen shaded triangle pipeline"),
-            Triple(BenchmarkSuiteType.STORAGE, Icons.Filled.SdStorage, "32 MB fsync sequential R/W & 4K random IOPS"),
-            Triple(BenchmarkSuiteType.DISPLAY, Icons.Filled.DisplaySettings, "90-frame Choreographer VSync pacing & P99 jank"),
-            Triple(BenchmarkSuiteType.CAMERA, Icons.Filled.CameraAlt, "Camera2 sensor capability, RAW, FPS range & hardware level")
+            BenchmarkSuiteType.CPU to Icons.Filled.Memory,
+            BenchmarkSuiteType.GPU to Icons.Filled.Speed,
+            BenchmarkSuiteType.STORAGE to Icons.Filled.SdStorage,
+            BenchmarkSuiteType.DISPLAY to Icons.Filled.DisplaySettings,
+            BenchmarkSuiteType.CAMERA to Icons.Filled.CameraAlt
         )
 
-        suites.forEach { (type, icon, desc) ->
-            PixelSectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${type.labelJa} (${type.labelEn})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(
-                        enabled = running == null,
-                        onClick = {
-                            if (type == BenchmarkSuiteType.CAMERA) {
-                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    vm.runBenchmark(type, true)
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                }
-                            } else {
-                                vm.runBenchmark(type, false)
-                            }
-                        },
-                        modifier = Modifier.testTag("run_bench_${type.name.lowercase()}")
+        suites.forEach { (type, icon) ->
+            val keyBase = "bench_${type.name.lowercase()}"
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Run")
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(vm.t("${keyBase}_title"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(vm.t("${keyBase}_desc"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            enabled = running == null,
+                            shape = RoundedCornerShape(8.dp),
+                            onClick = {
+                                if (type == BenchmarkSuiteType.CAMERA) {
+                                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) vm.runBenchmark(type, true)
+                                    else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                } else {
+                                    vm.runBenchmark(type, false)
+                                }
+                            },
+                            modifier = Modifier.testTag("run_bench_${type.name.lowercase()}")
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(vm.t("device_run"))
+                        }
                     }
-                }
-                if (type == BenchmarkSuiteType.DISPLAY) {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { showDisplayTestDialog = true }) {
-                        Text("Open Color Gradient & Uniformity Test")
+                    if (type == BenchmarkSuiteType.DISPLAY) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { showDisplayTestDialog = true }, shape = RoundedCornerShape(8.dp)) {
+                            Text(vm.t("device_display_test"))
+                        }
                     }
                 }
             }
         }
 
-        PixelSectionCard(title = "Benchmark History (${history.size})") {
+        EditorialPanel(title = "${vm.t("device_bench_history")} (${history.size})", indexLabel = "LOG") {
             if (history.isEmpty()) {
-                Text("No benchmark runs recorded yet.", style = MaterialTheme.typography.bodySmall)
+                Text(vm.t("device_no_history"), style = MaterialTheme.typography.bodySmall)
             } else {
-                history.take(20).forEach { rec ->
+                history.take(20).forEachIndexed { idx, rec ->
                     val ts = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(rec.timestampMs))
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Column(modifier = Modifier.padding(vertical = 6.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("${rec.type.labelEn}: ${rec.score} pts", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("${vm.t("bench_${rec.type.name.lowercase()}_title")}: ${rec.score}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Text(ts, style = MaterialTheme.typography.labelSmall)
                         }
                         Text(rec.primaryMetric, style = MaterialTheme.typography.bodySmall)
                         Text(rec.details, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (idx < minOf(19, history.lastIndex)) {
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
@@ -354,15 +363,15 @@ private fun BenchmarkTab(vm: KlyvoViewModel) {
     if (showDisplayTestDialog) {
         AlertDialog(
             onDismissRequest = { showDisplayTestDialog = false },
-            title = { Text("Display Color Gradient & Grayscale Test") },
+            title = { Text(vm.t("device_color_test_title")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp))
+                        modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
                             .background(Brush.horizontalGradient(listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta)))
                     )
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(10.dp))
+                        modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
                             .background(Brush.horizontalGradient(listOf(Color.Black, Color.DarkGray, Color.Gray, Color.LightGray, Color.White)))
                     )
                 }

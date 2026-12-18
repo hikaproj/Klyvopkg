@@ -43,7 +43,7 @@ android {
     buildConfigField("boolean", "FEATURE_ROOT_TOOLS", propBool("featureRootTools", true).toString())
     buildConfigField("boolean", "FEATURE_FILE_MANAGER", propBool("featureFileManager", true).toString())
     buildConfigField("boolean", "FEATURE_SFTP_FTP", propBool("featureSftpFtp", true).toString())
-    buildConfigField("boolean", "FEATURE_CPUZ", propBool("featureCpuz", true).toString())
+    buildConfigField("boolean", "FEATURE_HARDWARE", propBool("featureHardware", true).toString())
     buildConfigField("boolean", "FEATURE_BENCHMARK", propBool("featureBenchmark", true).toString())
     buildConfigField("boolean", "FEATURE_BROWSER", propBool("featureBrowser", true).toString())
     buildConfigField("boolean", "FEATURE_BROWSER_PLUGINS", propBool("featureBrowserPlugins", true).toString())

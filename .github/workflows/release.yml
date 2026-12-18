@@ -83,13 +83,28 @@ jobs:
           echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
           echo "sha_path=${OUT_APK}.sha256" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release Draft
+      - name: Upload Release Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: klyvopkg-release-v${{ steps.meta.outputs.version_name }}
+          path: dist/*
+
+      - name: Create or Update GitHub Release Draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.meta.outputs.tag_name }}" \
-            --draft \
-            --title "Klyvopkg v${{ steps.meta.outputs.version_name }}" \
-            --notes "Release draft for Klyvopkg v${{ steps.meta.outputs.version_name }} (versionCode ${{ steps.meta.outputs.version_code }}, bundle ID com.hikaproj.app.klyvopkg)." \
-            "${{ steps.pkg.outputs.apk_path }}" \
-            "${{ steps.pkg.outputs.sha_path }}"
+          TAG="${{ steps.meta.outputs.tag_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "${{ steps.pkg.outputs.apk_path }}" \
+              "${{ steps.pkg.outputs.sha_path }}" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              --draft \
+              --target "${{ github.sha }}" \
+              --title "Klyvopkg v${{ steps.meta.outputs.version_name }}" \
+              --notes "Release draft for Klyvopkg v${{ steps.meta.outputs.version_name }} (versionCode \`${{ steps.meta.outputs.version_code }}\`, bundle ID \`com.hikaproj.app.klyvopkg\`)." \
+              "${{ steps.pkg.outputs.apk_path }}" \
+              "${{ steps.pkg.outputs.sha_path }}"
+          fi

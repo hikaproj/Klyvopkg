@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,18 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.ui.theme.JetBrainsMonoFamily
 import java.io.File
 
 enum class ActiveToolScreen {
@@ -82,48 +81,48 @@ fun ToolsHubScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    PixelHeroCard(
+                    EditorialMasthead(
+                        indexTag = "03 / WORKBENCH",
                         title = vm.t("tools_title"),
                         subtitle = vm.t("tools_subtitle"),
-                        icon = Icons.Filled.Build,
                         badgeText = langCode.uppercase()
                     )
 
                     if (BuildConfig.FEATURE_FILE_MANAGER || BuildConfig.FEATURE_SFTP_FTP) {
-                        ToolBentoCard(
+                        EditorialIndexModule(
+                            indexNumber = "01",
                             title = vm.t("tools_files_title"),
                             description = vm.t("tools_files_desc"),
-                            statusBadge = "${formatBytes(storage.freeBytes)} free",
+                            statusBadge = "${formatBytes(storage.freeBytes)} ${vm.t("files_free_of")}",
                             icon = Icons.Filled.FolderOpen,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                            iconContainerColor = MaterialTheme.colorScheme.primary,
+                            accentColor = MaterialTheme.colorScheme.primary,
                             onClick = { onSelectTool(ActiveToolScreen.FILES_AND_REMOTE) },
                             testTag = "tool_card_files"
                         )
                     }
 
-                    if (BuildConfig.FEATURE_CPUZ || BuildConfig.FEATURE_BENCHMARK) {
-                        val hwBadge = snap?.let { "${it.cpuCores} Cores • ${it.batteryLevelPct}%" } ?: "CPU-Z"
-                        ToolBentoCard(
+                    if (BuildConfig.FEATURE_HARDWARE || BuildConfig.FEATURE_BENCHMARK) {
+                        val hwBadge = snap?.let { "${it.cpuCores} ${vm.t("device_cores")} • ${it.batteryLevelPct}%" } ?: "SoC"
+                        EditorialIndexModule(
+                            indexNumber = "02",
                             title = vm.t("tools_device_title"),
                             description = vm.t("tools_device_desc"),
                             statusBadge = hwBadge,
                             icon = Icons.Filled.Memory,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                            iconContainerColor = MaterialTheme.colorScheme.secondary,
+                            accentColor = MaterialTheme.colorScheme.secondary,
                             onClick = { onSelectTool(ActiveToolScreen.DEVICE_AND_BENCH) },
                             testTag = "tool_card_device"
                         )
                     }
 
                     if (BuildConfig.FEATURE_BROWSER) {
-                        ToolBentoCard(
+                        EditorialIndexModule(
+                            indexNumber = "03",
                             title = vm.t("tools_browser_title"),
                             description = vm.t("tools_browser_desc"),
-                            statusBadge = "${tabs.size} Tab • ${plugins.count { it.enabled }} Plugins",
+                            statusBadge = "${tabs.size} • ${plugins.count { it.enabled }} ${vm.t("browser_plugins")}",
                             icon = Icons.Filled.Public,
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                            iconContainerColor = MaterialTheme.colorScheme.tertiary,
+                            accentColor = MaterialTheme.colorScheme.tertiary,
                             onClick = { onSelectTool(ActiveToolScreen.BROWSER) },
                             testTag = "tool_card_browser"
                         )
@@ -136,6 +135,7 @@ fun ToolsHubScreen(
             ActiveToolScreen.FILES_AND_REMOTE -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     ToolHeaderBar(
+                        indexTag = "03.1",
                         title = vm.t("tools_files_title"),
                         onBack = { onSelectTool(ActiveToolScreen.HUB) }
                     )
@@ -149,6 +149,7 @@ fun ToolsHubScreen(
             ActiveToolScreen.DEVICE_AND_BENCH -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     ToolHeaderBar(
+                        indexTag = "03.2",
                         title = vm.t("tools_device_title"),
                         onBack = { onSelectTool(ActiveToolScreen.HUB) }
                     )
@@ -159,6 +160,7 @@ fun ToolsHubScreen(
             ActiveToolScreen.BROWSER -> {
                 Column(modifier = Modifier.fillMaxSize()) {
                     ToolHeaderBar(
+                        indexTag = "03.3",
                         title = vm.t("tools_browser_title"),
                         onBack = { onSelectTool(ActiveToolScreen.HUB) }
                     )
@@ -173,101 +175,123 @@ fun ToolsHubScreen(
 }
 
 @Composable
-private fun ToolHeaderBar(title: String, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("tool_back_button")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+private fun ToolHeaderBar(indexTag: String, title: String, onBack: () -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("tool_back_button")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = title)
+            }
+            Text(
+                text = indexTag,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                color = MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f)
-        )
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(6.dp))
     }
 }
 
 @Composable
-private fun ToolBentoCard(
+private fun EditorialIndexModule(
+    indexNumber: String,
     title: String,
     description: String,
     statusBadge: String,
     icon: ImageVector,
-    containerColor: Color,
-    iconContainerColor: Color,
+    accentColor: Color,
     onClick: () -> Unit,
     testTag: String
 ) {
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .testTag(testTag),
-        shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor)
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(iconContainerColor),
-                contentAlignment = Alignment.Center
+                    .width(6.dp)
+                    .height(106.dp)
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = statusBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            text = indexNumber,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                            color = accentColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = title,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    EditorialTag(text = statusBadge)
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }

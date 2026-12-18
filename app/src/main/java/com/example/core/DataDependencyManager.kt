@@ -27,6 +27,12 @@ enum class DataModuleId(
         description = "Parsed workspaces, patched packages, and extracted APK/APKS/XAPK/APKM/AAB archives",
         dependsOn = listOf(SIGNING_KEYS)
     ),
+    CONTAINERS(
+        titleJa = "Klyvo コンテナ仮想環境",
+        titleEn = "Klyvo Container Sandboxes",
+        description = "Isolated virtual containers, staged apps, and per-container sandbox data",
+        dependsOn = listOf(PKG_WORKSPACE)
+    ),
     CATEGORY_CACHE(
         titleJa = "取得済みアプリ分類キャッシュ",
         titleEn = "Fetched Category Cache",
@@ -254,6 +260,7 @@ class DataDependencyManager(private val context: Context) {
             File(context.filesDir, "pkg_workspace"),
             File(context.filesDir, "pkg_outputs")
         )
+        DataModuleId.CONTAINERS -> listOf(File(context.filesDir, "containers"))
         DataModuleId.CATEGORY_CACHE -> listOf(File(context.filesDir, "app_categories_cache.json"))
         DataModuleId.FILE_BOOKMARKS -> listOf(File(context.filesDir, "file_bookmarks.json"))
         DataModuleId.SFTP_PRESETS -> listOf(File(context.filesDir, "remote_presets.json"))

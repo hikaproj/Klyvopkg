@@ -13,81 +13,95 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-private val PixelDarkColorScheme = darkColorScheme(
-    primary = PixelDarkPrimary,
-    onPrimary = PixelDarkOnPrimary,
-    primaryContainer = PixelDarkPrimaryContainer,
-    onPrimaryContainer = PixelDarkOnPrimaryContainer,
-    secondary = PixelDarkSecondary,
-    onSecondary = PixelDarkOnSecondary,
-    secondaryContainer = PixelDarkSecondaryContainer,
-    onSecondaryContainer = PixelDarkOnSecondaryContainer,
-    tertiary = PixelDarkTertiary,
-    onTertiary = PixelDarkOnTertiary,
-    tertiaryContainer = PixelDarkTertiaryContainer,
-    onTertiaryContainer = PixelDarkOnTertiaryContainer,
-    background = PixelDarkBackground,
-    onBackground = PixelDarkOnSurface,
-    surface = PixelDarkSurface,
-    onSurface = PixelDarkOnSurface,
-    surfaceVariant = PixelDarkSurfaceContainer,
-    onSurfaceVariant = PixelDarkOnSurfaceVariant,
-    surfaceContainerLowest = PixelDarkSurfaceContainerLowest,
-    surfaceContainerLow = PixelDarkSurfaceContainerLow,
-    surfaceContainer = PixelDarkSurfaceContainer,
-    surfaceContainerHigh = PixelDarkSurfaceContainerHigh,
-    outline = PixelDarkOutline,
-    outlineVariant = PixelDarkOutlineVariant
+enum class ThemeMode {
+    AUTO,
+    LIGHT,
+    DARK
+}
+
+private val EditorialDarkColorScheme = darkColorScheme(
+    primary = EditorialDarkCobalt,
+    onPrimary = EditorialDarkOnCobalt,
+    primaryContainer = EditorialDarkCobaltWash,
+    onPrimaryContainer = EditorialDarkOnCobaltWash,
+    secondary = EditorialDarkVermilion,
+    onSecondary = EditorialDarkOnVermilion,
+    secondaryContainer = EditorialDarkVermilionWash,
+    onSecondaryContainer = EditorialDarkOnVermilionWash,
+    tertiary = EditorialDarkSpruce,
+    onTertiary = EditorialDarkOnSpruce,
+    tertiaryContainer = EditorialDarkSpruceWash,
+    onTertiaryContainer = EditorialDarkOnSpruceWash,
+    background = EditorialDarkBg,
+    onBackground = EditorialDarkInk,
+    surface = EditorialDarkSurface,
+    onSurface = EditorialDarkInk,
+    surfaceVariant = EditorialDarkSurfaceRecessed,
+    onSurfaceVariant = EditorialDarkMuted,
+    surfaceContainerLowest = EditorialDarkSurfaceLowest,
+    surfaceContainerLow = EditorialDarkSurfaceLow,
+    surfaceContainer = EditorialDarkSurfaceRecessed,
+    surfaceContainerHigh = EditorialDarkSurfaceHigh,
+    outline = EditorialDarkRuleStrong,
+    outlineVariant = EditorialDarkRule,
+    error = EditorialErrorRed
 )
 
-private val PixelLightColorScheme = lightColorScheme(
-    primary = PixelBluePrimary,
-    onPrimary = PixelBlueOnPrimary,
-    primaryContainer = PixelBluePrimaryContainer,
-    onPrimaryContainer = PixelBlueOnPrimaryContainer,
-    secondary = PixelTealSecondary,
-    onSecondary = PixelTealOnSecondary,
-    secondaryContainer = PixelTealSecondaryContainer,
-    onSecondaryContainer = PixelTealOnSecondaryContainer,
-    tertiary = PixelVioletTertiary,
-    onTertiary = PixelVioletOnTertiary,
-    tertiaryContainer = PixelVioletTertiaryContainer,
-    onTertiaryContainer = PixelVioletOnTertiaryContainer,
-    background = PixelLightBackground,
-    onBackground = PixelLightOnSurface,
-    surface = PixelLightSurface,
-    onSurface = PixelLightOnSurface,
-    surfaceVariant = PixelLightSurfaceContainer,
-    onSurfaceVariant = PixelLightOnSurfaceVariant,
-    surfaceContainerLowest = PixelLightSurfaceContainerLowest,
-    surfaceContainerLow = PixelLightSurfaceContainerLow,
-    surfaceContainer = PixelLightSurfaceContainer,
-    surfaceContainerHigh = PixelLightSurfaceContainerHigh,
-    outline = PixelLightOutline,
-    outlineVariant = PixelLightOutlineVariant
+private val EditorialLightColorScheme = lightColorScheme(
+    primary = EditorialCobalt,
+    onPrimary = EditorialOnCobalt,
+    primaryContainer = EditorialCobaltWash,
+    onPrimaryContainer = EditorialOnCobaltWash,
+    secondary = EditorialVermilion,
+    onSecondary = EditorialOnVermilion,
+    secondaryContainer = EditorialVermilionWash,
+    onSecondaryContainer = EditorialOnVermilionWash,
+    tertiary = EditorialSpruce,
+    onTertiary = EditorialOnSpruce,
+    tertiaryContainer = EditorialSpruceWash,
+    onTertiaryContainer = EditorialOnSpruceWash,
+    background = EditorialLightBg,
+    onBackground = EditorialLightInk,
+    surface = EditorialLightSurface,
+    onSurface = EditorialLightInk,
+    surfaceVariant = EditorialLightSurfaceRecessed,
+    onSurfaceVariant = EditorialLightMuted,
+    surfaceContainerLowest = EditorialLightSurfaceLowest,
+    surfaceContainerLow = EditorialLightSurfaceLow,
+    surfaceContainer = EditorialLightSurfaceRecessed,
+    surfaceContainerHigh = EditorialLightSurfaceHigh,
+    outline = EditorialLightRuleStrong,
+    outlineVariant = EditorialLightRule,
+    error = EditorialErrorRed
 )
 
 val KlyvoShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(34.dp)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 @Composable
 fun KlyvopkgTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    themeMode: ThemeMode = ThemeMode.AUTO,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
+    val darkTheme = when (themeMode) {
+        ThemeMode.AUTO -> isSystemInDarkTheme()
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> PixelDarkColorScheme
-        else -> PixelLightColorScheme
+        darkTheme -> EditorialDarkColorScheme
+        else -> EditorialLightColorScheme
     }
 
     MaterialTheme(

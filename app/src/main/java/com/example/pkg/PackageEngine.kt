@@ -538,7 +538,131 @@ class PackageEngine(
         }
     }
 
-    private fun packageFilesIntoFormat(
+    internal fun exportFromSourceFiles(
+        sourceFiles: List<File>,
+        targetFormat: PackageFormat,
+        packageName: String,
+        versionCode: Long,
+        versionName: String,
+        appLabel: String,
+        minSdk: Int,
+        obbSourceDir: File?,
+        sandboxDataDir: File?
+    ): File {
+        val stamp = System.currentTimeMillis()
+        val safePkg = packageName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val stageDir = File(workspaceDir, "export_stage_$stamp").apply { mkdirs() }
+        try {
+            val collectedApks = mutableListOf<File>()
+            var resolvedObbDir = obbSourceDir
+            var aabFileFound: File? = null
+
+            sourceFiles.filter { it.exists() && it.isFile }.forEach { f ->
+                when (f.extension.lowercase()) {
+                    "apk" -> collectedApks.add(f)
+                    "aab" -> aabFileFound = f
+                    "zip", "apks", "xapk", "apkm" -> {
+                        ZipFile(f).use { zf ->
+                            zf.entries().toList().forEach { ze ->
+                                if (ze.isDirectory) return@forEach
+                                val cleanName = ze.name.replace("..", "_")
+                                if (cleanName.endsWith(".apk", true)) {
+                                    val outApk = File(stageDir, File(cleanName).name)
+                                    zf.getInputStream(ze).use { inp ->
+                                        outApk.outputStream().use { out -> inp.copyTo(out) }
+                                    }
+                                    collectedApks.add(outApk)
+                                } else if (cleanName.endsWith(".obb", true)) {
+                                    val obbOut = File(stageDir, "obb/${File(cleanName).name}").apply {
+                                        parentFile?.mkdirs()
+                                    }
+                                    zf.getInputStream(ze).use { inp ->
+                                        obbOut.outputStream().use { out -> inp.copyTo(out) }
+                                    }
+                                    if (resolvedObbDir == null) resolvedObbDir = obbOut.parentFile
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (collectedApks.isEmpty() && aabFileFound != null) {
+                val aab = aabFileFound!!
+                if (targetFormat == PackageFormat.AAB) {
+                    val out = File(outputDir, "${safePkg}_v${versionName}_$stamp.aab")
+                    ZipFile(aab).use { zf ->
+                        ZipOutputStream(out.outputStream().buffered()).use { zos ->
+                            zf.entries().toList().forEach { ze ->
+                                if (ze.isDirectory || ze.name.startsWith("BUNDLE-METADATA/klyvo_sandbox_data/")) return@forEach
+                                zos.putNextEntry(ZipEntry(ze.name))
+                                zf.getInputStream(ze).use { inp -> inp.copyTo(zos) }
+                                zos.closeEntry()
+                            }
+                            writeSandboxDataEntries(zos, "BUNDLE-METADATA/klyvo_sandbox_data/", sandboxDataDir)
+                        }
+                    }
+                    return out
+                } else {
+                    val aabExtract = File(stageDir, "aab_base").apply { mkdirs() }
+                    ZipFile(aab).use { zf ->
+                        zf.entries().toList().forEach { ze ->
+                            if (!ze.isDirectory && ze.name.startsWith("base/")) {
+                                val out = File(aabExtract, ze.name.removePrefix("base/").replace("..", "_"))
+                                out.parentFile?.mkdirs()
+                                zf.getInputStream(ze).use { inp -> out.outputStream().use { o -> inp.copyTo(o) } }
+                            }
+                        }
+                    }
+                    val unsignedApk = File(stageDir, "base_unsigned.apk")
+                    val signedApk = File(stageDir, "base.apk")
+                    buildMinimalApkFromAabBase(
+                        aabExtract,
+                        unsignedApk,
+                        ManifestEditRequest(
+                            packageName = packageName,
+                            versionCode = versionCode,
+                            versionName = versionName,
+                            appLabel = appLabel,
+                            appCategoryId = -1,
+                            customCategoryTag = "",
+                            minSdk = minSdk,
+                            targetSdk = 35,
+                            debuggable = false,
+                            allowBackup = true,
+                            testOnly = false,
+                            addPermissions = emptyList(),
+                            removePermissions = emptyList(),
+                            customMetadata = emptyMap(),
+                            outputFormat = targetFormat
+                        )
+                    )
+                    signer.signApk(unsignedApk, signedApk)
+                    collectedApks.add(signedApk)
+                }
+            }
+
+            if (collectedApks.isEmpty()) error("No package payload files available for export")
+            val dedupedApks = collectedApks.distinctBy { it.name }
+
+            return packageFilesIntoFormat(
+                targetFormat = targetFormat,
+                apks = dedupedApks,
+                obbSourceDir = resolvedObbDir,
+                packageName = packageName,
+                versionCode = versionCode,
+                versionName = versionName,
+                appLabel = appLabel,
+                minSdk = minSdk,
+                stamp = stamp,
+                sandboxDataDir = sandboxDataDir
+            )
+        } finally {
+            stageDir.deleteRecursively()
+        }
+    }
+
+    internal fun packageFilesIntoFormat(
         targetFormat: PackageFormat,
         apks: List<File>,
         obbSourceDir: File?,
@@ -547,14 +671,33 @@ class PackageEngine(
         versionName: String,
         appLabel: String,
         minSdk: Int,
-        stamp: Long
+        stamp: Long,
+        sandboxDataDir: File? = null
     ): File {
         val safePkg = packageName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val baseApk = apks.firstOrNull { it.name.contains("base") } ?: apks.first()
+        val hasSandboxData = sandboxDataDir != null && sandboxDataDir.exists()
         return when (targetFormat) {
             PackageFormat.APK -> {
                 val out = File(outputDir, "${safePkg}_v${versionName}_$stamp.apk")
-                baseApk.copyTo(out, overwrite = true)
+                if (!hasSandboxData) {
+                    baseApk.copyTo(out, overwrite = true)
+                } else {
+                    val tempUnsigned = File(outputDir, ".tmp_${safePkg}_$stamp.apk")
+                    ZipFile(baseApk).use { zf ->
+                        ZipOutputStream(tempUnsigned.outputStream().buffered()).use { zos ->
+                            zf.entries().toList().forEach { ze ->
+                                if (ze.isDirectory || ze.name.startsWith("META-INF/") || ze.name.startsWith("assets/klyvo_sandbox_data/")) return@forEach
+                                zos.putNextEntry(ZipEntry(ze.name))
+                                zf.getInputStream(ze).use { inp -> inp.copyTo(zos) }
+                                zos.closeEntry()
+                            }
+                            writeSandboxDataEntries(zos, "assets/klyvo_sandbox_data/", sandboxDataDir)
+                        }
+                    }
+                    signer.signApk(tempUnsigned, out)
+                    tempUnsigned.delete()
+                }
                 out
             }
             PackageFormat.MULTI_APK -> {
@@ -565,6 +708,12 @@ class PackageEngine(
                         apk.inputStream().use { it.copyTo(zos) }
                         zos.closeEntry()
                     }
+                    obbSourceDir?.listFiles()?.filter { it.isFile && it.extension.equals("obb", true) }?.forEach { obb ->
+                        zos.putNextEntry(ZipEntry("obb/${obb.name}"))
+                        obb.inputStream().use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                    writeSandboxDataEntries(zos, "klyvo_sandbox_data/", sandboxDataDir)
                 }
                 out
             }
@@ -577,10 +726,10 @@ class PackageEngine(
                         apk.inputStream().use { it.copyTo(zos) }
                         zos.closeEntry()
                     }
-                    // Minimal toc metadata marker
                     zos.putNextEntry(ZipEntry("toc.pb"))
                     zos.write("KLYVOPKG_APKS_TOC:$packageName:$versionCode".toByteArray())
                     zos.closeEntry()
+                    writeSandboxDataEntries(zos, "klyvo_sandbox_data/", sandboxDataDir)
                 }
                 out
             }
@@ -619,10 +768,12 @@ class PackageEngine(
                         put("min_sdk_version", minSdk.toString())
                         put("split_apks", splitsJson)
                         if (expansionsJson.length() > 0) put("expansions", expansionsJson)
+                        if (hasSandboxData) put("klyvo_sandbox_data", true)
                     }
                     zos.putNextEntry(ZipEntry("manifest.json"))
                     zos.write(manifestJson.toString(2).toByteArray())
                     zos.closeEntry()
+                    writeSandboxDataEntries(zos, "klyvo_sandbox_data/", sandboxDataDir)
                 }
                 out
             }
@@ -644,10 +795,12 @@ class PackageEngine(
                         put("versioncode", versionCode.toString())
                         put("min_api", minSdk.toString())
                         put("split_apks", splitList)
+                        if (hasSandboxData) put("klyvo_sandbox_data", true)
                     }
                     zos.putNextEntry(ZipEntry("info.json"))
                     zos.write(infoJson.toString(2).toByteArray())
                     zos.closeEntry()
+                    writeSandboxDataEntries(zos, "klyvo_sandbox_data/", sandboxDataDir)
                 }
                 out
             }
@@ -678,11 +831,42 @@ class PackageEngine(
                             put("versionCode", versionCode)
                             put("versionName", versionName)
                             put("appLabel", appLabel)
+                            put("hasSandboxData", hasSandboxData)
                         }.toString(2).toByteArray()
                     )
                     zos.closeEntry()
+                    writeSandboxDataEntries(zos, "BUNDLE-METADATA/klyvo_sandbox_data/", sandboxDataDir)
                 }
                 out
+            }
+        }
+    }
+
+    private fun writeSandboxDataEntries(
+        zos: ZipOutputStream,
+        entryPrefix: String,
+        sandboxDataDir: File?
+    ) {
+        if (sandboxDataDir == null || !sandboxDataDir.exists()) return
+        val written = mutableSetOf<String>()
+        val manifestEntry = "${entryPrefix}.klyvo_sandbox_manifest.json"
+        zos.putNextEntry(ZipEntry(manifestEntry))
+        zos.write(
+            JSONObject().apply {
+                put("klyvo_sandbox", 1)
+                put("exportedAtMs", System.currentTimeMillis())
+            }.toString(2).toByteArray()
+        )
+        zos.closeEntry()
+        written.add(manifestEntry)
+
+        sandboxDataDir.walkTopDown().filter { it.isFile }.forEach { f ->
+            val rel = f.relativeTo(sandboxDataDir).path.replace(File.separatorChar, '/')
+            val entryName = "${entryPrefix}$rel"
+            if (written.add(entryName)) {
+                zos.putNextEntry(ZipEntry(entryName))
+                f.inputStream().use { inp -> inp.copyTo(zos) }
+                zos.closeEntry()
             }
         }
     }

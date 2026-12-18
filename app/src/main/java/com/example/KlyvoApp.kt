@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import com.example.browser.BrowserRepository
+import com.example.container.ContainerEngine
 import com.example.core.DataDependencyManager
 import com.example.core.RootShell
 import com.example.files.FileManagerEngine
@@ -25,6 +26,8 @@ class KlyvoApp : Application() {
         private set
     lateinit var packageEngine: PackageEngine
         private set
+    lateinit var containerEngine: ContainerEngine
+        private set
     lateinit var fileManager: FileManagerEngine
         private set
     lateinit var remoteTransfer: RemoteTransferEngine
@@ -47,9 +50,10 @@ class KlyvoApp : Application() {
         categoryCatalog = AppCategoryCatalog(this)
         apkSigner = ApkSignerEngine(this)
         packageEngine = PackageEngine(this, apkSigner)
+        containerEngine = ContainerEngine(this, packageEngine)
         fileManager = FileManagerEngine(this, rootShell)
         remoteTransfer = RemoteTransferEngine(this)
-        webServer = KlyvoWebServerController(this)
+        webServer = KlyvoWebServerController(this, containerEngine)
         hardwareInspector = HardwareInspector(this)
         benchmarkEngine = BenchmarkEngine(this)
         browserRepo = BrowserRepository(this)

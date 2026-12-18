@@ -1,9 +1,13 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -22,7 +26,10 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Http
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -31,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -68,19 +76,40 @@ private data class NavDest(
 )
 
 class MainActivity : ComponentActivity() {
+    private val _incomingIntent = MutableStateFlow<Intent?>(null)
+    private val incomingIntent: StateFlow<Intent?> = _incomingIntent.asStateFlow()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        _incomingIntent.value = intent
         setContent {
-            KlyvopkgTheme {
-                KlyvoMainShell()
+            val vm: KlyvoViewModel = viewModel()
+            val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+            val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
+            KlyvopkgTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
+                KlyvoMainShell(
+                    vm = vm,
+                    incomingIntentFlow = incomingIntent,
+                    onConsumeIncomingIntent = { _incomingIntent.value = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        _incomingIntent.value = intent
     }
 }
 
 @Composable
-fun KlyvoMainShell(vm: KlyvoViewModel = viewModel()) {
+fun KlyvoMainShell(
+    vm: KlyvoViewModel = viewModel(),
+    incomingIntentFlow: StateFlow<Intent?>? = null,
+    onConsumeIncomingIntent: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val toastMsg by vm.toastMessage.collectAsStateWithLifecycle()
@@ -88,6 +117,18 @@ fun KlyvoMainShell(vm: KlyvoViewModel = viewModel()) {
     val langs by vm.i18n.availableLanguages.collectAsStateWithLifecycle()
     val isRtl = remember(langCode, langs) { langs.firstOrNull { it.code == langCode }?.isRtl == true }
     var activeTool by remember { mutableStateOf(ActiveToolScreen.HUB) }
+    val pendingIntent by (incomingIntentFlow?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<Intent?>(null) })
+
+    LaunchedEffect(pendingIntent) {
+        val incoming = pendingIntent ?: return@LaunchedEffect
+        if (incoming.action == KlyvoViewModel.ACTION_LAUNCH_CONTAINER_APP) {
+            vm.handleIncomingShortcutIntent(incoming)
+            navController.navigate("packages") {
+                launchSingleTop = true
+            }
+        }
+        onConsumeIncomingIntent()
+    }
 
     LaunchedEffect(toastMsg) {
         val m = toastMsg ?: return@LaunchedEffect
@@ -96,7 +137,7 @@ fun KlyvoMainShell(vm: KlyvoViewModel = viewModel()) {
     }
 
     val hasAnyTool = BuildConfig.FEATURE_FILE_MANAGER || BuildConfig.FEATURE_SFTP_FTP ||
-        BuildConfig.FEATURE_CPUZ || BuildConfig.FEATURE_BENCHMARK || BuildConfig.FEATURE_BROWSER
+        BuildConfig.FEATURE_HARDWARE || BuildConfig.FEATURE_BENCHMARK || BuildConfig.FEATURE_BROWSER
 
     val destinations = remember(langCode) {
         listOf(
@@ -146,31 +187,38 @@ fun KlyvoMainShell(vm: KlyvoViewModel = viewModel()) {
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useRail) {
-                        NavigationBar(windowInsets = WindowInsets.navigationBars) {
-                            destinations.forEach { d ->
-                                val selected = currentRoute == d.route
-                                val label = vm.t(d.labelKey)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        if (d.route == "tools" && selected) {
-                                            activeTool = ActiveToolScreen.HUB
-                                        }
-                                        navController.navigate(d.route) {
-                                            popUpTo(startRoute) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) d.selectedIcon else d.unselectedIcon,
-                                            contentDescription = label
-                                        )
-                                    },
-                                    label = { Text(label, maxLines = 1) },
-                                    modifier = Modifier.testTag("nav_${d.route}")
-                                )
+                        Column {
+                            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationBar(
+                                windowInsets = WindowInsets.navigationBars,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                tonalElevation = 0.dp
+                            ) {
+                                destinations.forEach { d ->
+                                    val selected = currentRoute == d.route
+                                    val label = vm.t(d.labelKey)
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = {
+                                            if (d.route == "tools" && selected) {
+                                                activeTool = ActiveToolScreen.HUB
+                                            }
+                                            navController.navigate(d.route) {
+                                                popUpTo(startRoute) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) d.selectedIcon else d.unselectedIcon,
+                                                contentDescription = label
+                                            )
+                                        },
+                                        label = { Text(label, maxLines = 1) },
+                                        modifier = Modifier.testTag("nav_${d.route}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -182,7 +230,7 @@ fun KlyvoMainShell(vm: KlyvoViewModel = viewModel()) {
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                             destinations.forEach { d ->
                                 val selected = currentRoute == d.route
                                 val label = vm.t(d.labelKey)
@@ -209,6 +257,7 @@ fun KlyvoMainShell(vm: KlyvoViewModel = viewModel()) {
                                 )
                             }
                         }
+                        VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
 
                     Box(
