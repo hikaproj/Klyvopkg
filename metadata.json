@@ -1,0 +1,6 @@
+{
+  "name": "Klyvopkg",
+  "description": "Android package inspector, manifest editor, repacker, file & SFTP/FTP manager, hardware analyzer, benchmark suite, and web browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

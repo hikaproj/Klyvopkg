@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Klyvopkg</string>
+    <string name="web_server_channel_name">Klyvopkg Web Server</string>
+    <string name="web_server_channel_desc">Local network file transfer and package management server</string>
+</resources>

@@ -1,0 +1,166 @@
+name: Custom Feature & Language Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_suffix:
+        description: 'Bundle suffix after com.hikaproj.app.klyvopkg. (leave empty for com.hikaproj.app.klyvopkg)'
+        required: false
+        default: ''
+      version_name:
+        description: 'Version Name'
+        required: true
+        default: '1.0.0-custom'
+      version_code:
+        description: 'Version Code (integer)'
+        required: true
+        default: '10001'
+      feature_installer:
+        description: 'Include Package Inspector, Manifest Editor & Repacker'
+        type: boolean
+        default: true
+      feature_app_manager:
+        description: 'Include Installed Apps Manager & 6-Format Extractor'
+        type: boolean
+        default: true
+      feature_web_server:
+        description: 'Include Configurable Local Web Server'
+        type: boolean
+        default: true
+      feature_root_tools:
+        description: 'Include Root (su) Controls & Shell'
+        type: boolean
+        default: true
+      feature_file_manager:
+        description: 'Include Dual-Pane File Manager'
+        type: boolean
+        default: true
+      feature_sftp_ftp:
+        description: 'Include SFTP / FTP Client & Windows Drive Switcher'
+        type: boolean
+        default: true
+      feature_cpuz:
+        description: 'Include CPU-Z Hardware Analyzer'
+        type: boolean
+        default: true
+      feature_benchmark:
+        description: 'Include Multi-Subsystem Benchmarks'
+        type: boolean
+        default: true
+      feature_browser:
+        description: 'Include WebView Browser'
+        type: boolean
+        default: true
+      feature_browser_plugins:
+        description: 'Include Browser JS/CSS Plugins'
+        type: boolean
+        default: true
+      feature_data_backup:
+        description: 'Include Dependency-Safe Data Backup & Selective Delete'
+        type: boolean
+        default: true
+      included_languages:
+        description: 'Included language codes ("all" or comma-separated e.g. ja,en,zh-Hans,ko,es,fr,de)'
+        required: true
+        default: 'all'
+      custom_language_urls:
+        description: 'Multiple custom language JSON URLs (newline or comma separated)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  custom-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve Bundle ID
+        id: bundle
+        run: |
+          RAW_SUFFIX="${{ inputs.bundle_suffix }}"
+          CLEAN_SUFFIX=$(echo "$RAW_SUFFIX" | tr -cd 'a-zA-Z0-9_' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$CLEAN_SUFFIX" ]; then
+            BUNDLE_ID="com.hikaproj.app.klyvopkg"
+            TAG_SUFFIX="base"
+          else
+            BUNDLE_ID="com.hikaproj.app.klyvopkg.${CLEAN_SUFFIX}"
+            TAG_SUFFIX="${CLEAN_SUFFIX}"
+          fi
+          echo "bundle_id=$BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "tag_suffix=$TAG_SUFFIX" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch custom language pack URLs into assets
+        run: |
+          mkdir -p app/src/main/assets/custom_languages
+          RAW_URLS="${{ inputs.custom_language_urls }}"
+          IDX=1
+          for URL in $(echo "$RAW_URLS" | tr ',' '\n'); do
+            URL_TRIM=$(echo "$URL" | xargs)
+            if [ -n "$URL_TRIM" ]; then
+              echo "Fetching custom language pack: $URL_TRIM"
+              curl -fsSL "$URL_TRIM" -o "app/src/main/assets/custom_languages/custom_${IDX}.json"
+              IDX=$((IDX + 1))
+            fi
+          done
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=${{ secrets.STORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass klyvocustom -keypass klyvocustom \
+              -dname "CN=Klyvopkg Custom, O=Hikaproj, C=JP"
+            echo "STORE_PASSWORD=klyvocustom" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=klyvocustom" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+
+      - name: Build Custom Release APK
+        run: |
+          ./gradlew assembleRelease \
+            -PappBundleId="${{ steps.bundle.outputs.bundle_id }}" \
+            -PappVersionName="${{ inputs.version_name }}" \
+            -PappVersionCode="${{ inputs.version_code }}" \
+            -PbuildChannel="custom" \
+            -PincludedLanguages="${{ inputs.included_languages }}" \
+            -PfeatureInstaller="${{ inputs.feature_installer }}" \
+            -PfeatureAppManager="${{ inputs.feature_app_manager }}" \
+            -PfeatureWebServer="${{ inputs.feature_web_server }}" \
+            -PfeatureRootTools="${{ inputs.feature_root_tools }}" \
+            -PfeatureFileManager="${{ inputs.feature_file_manager }}" \
+            -PfeatureSftpFtp="${{ inputs.feature_sftp_ftp }}" \
+            -PfeatureCpuz="${{ inputs.feature_cpuz }}" \
+            -PfeatureBenchmark="${{ inputs.feature_benchmark }}" \
+            -PfeatureBrowser="${{ inputs.feature_browser }}" \
+            -PfeatureBrowserPlugins="${{ inputs.feature_browser_plugins }}" \
+            -PfeatureDataBackup="${{ inputs.feature_data_backup }}"
+
+      - name: Package Custom APK Artifact
+        run: |
+          mkdir -p dist
+          OUT_APK="dist/Klyvopkg-v${{ inputs.version_name }}-${{ inputs.version_code }}-${{ steps.bundle.outputs.tag_suffix }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+
+      - name: Upload Custom Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: klyvopkg-custom-${{ steps.bundle.outputs.tag_suffix }}-v${{ inputs.version_name }}
+          path: dist/*

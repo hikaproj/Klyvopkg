@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Klyvopkg</string>
+    <string name="web_server_channel_name">Klyvopkg Webサーバー</string>
+    <string name="web_server_channel_desc">ローカルネットワーク経由のファイル転送およびパッケージ管理サーバー</string>
+</resources>

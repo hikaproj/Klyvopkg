@@ -1,0 +1,100 @@
+name: Nightly Build (JST)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - '**'
+    tags-ignore:
+      - '*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute JST Version (YYYYMMDDHHmmss)
+        id: jst
+        run: |
+          JST_FULL=$(TZ=Asia/Tokyo date +%Y%m%d%H%M%S)
+          # Signed 32-bit Android versionCode max is 2147483647; YYMMDDHHmm fits safely (<= 2099999999)
+          JST_CODE=$(TZ=Asia/Tokyo date +%y%m%d%H%M)
+          echo "jst_full=$JST_FULL" >> "$GITHUB_OUTPUT"
+          echo "jst_code=$JST_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=nightly-${JST_FULL}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=${{ secrets.STORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass klyvonightly -keypass klyvonightly \
+              -dname "CN=Klyvopkg Nightly, O=Hikaproj, C=JP"
+            echo "STORE_PASSWORD=klyvonightly" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=klyvonightly" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+
+      - name: Build Nightly APK
+        run: |
+          ./gradlew assembleRelease \
+            -PappBundleId="com.hikaproj.app.klyvopkg.nightly" \
+            -PappVersionName="${{ steps.jst.outputs.version_name }}" \
+            -PappVersionCode="${{ steps.jst.outputs.jst_code }}" \
+            -PbuildChannel="nightly"
+
+      - name: Name Nightly APK with JST timestamp
+        id: pkg
+        run: |
+          mkdir -p dist
+          OUT_APK="dist/Klyvopkg-v${{ steps.jst.outputs.version_name }}-${{ steps.jst.outputs.jst_code }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${OUT_APK}.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Publish or Append to Nightly Pre-release (Preserving Previous Builds)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+          ENTRY="- \`${{ steps.jst.outputs.version_name }}\` (code \`${{ steps.jst.outputs.jst_code }}\`, commit \`${SHORT_SHA}\`)"
+          if gh release view nightly >/dev/null 2>&1; then
+            OLD_NOTES=$(gh release view nightly --json body -q .body)
+            gh release upload nightly \
+              "${{ steps.pkg.outputs.apk_path }}" \
+              "${{ steps.pkg.outputs.sha_path }}"
+            gh release edit nightly \
+              --prerelease \
+              --notes "${ENTRY}
+${OLD_NOTES}"
+          else
+            gh release create nightly \
+              --prerelease \
+              --title "Klyvopkg Nightly Builds" \
+              --notes "Automated per-commit JST Nightly builds (bundle ID: \`com.hikaproj.app.klyvopkg.nightly\`). Previous builds are preserved.
+
+${ENTRY}" \
+              "${{ steps.pkg.outputs.apk_path }}" \
+              "${{ steps.pkg.outputs.sha_path }}"
+          fi
